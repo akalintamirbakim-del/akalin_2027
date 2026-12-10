@@ -1,6 +1,8 @@
 import io
+import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from fpdf import FPDF
 import pandas as pd
 import requests
 import streamlit as st
@@ -80,7 +82,7 @@ def fmt_num(val: float) -> str:
 
 
 def fmt_tl(val: float) -> str:
-    return f"{fmt_num(val)} ₺"
+    return f"{fmt_num(val)} TL"
 
 
 # --- SUPABASE BAĞLANTISI ---
@@ -144,39 +146,135 @@ def load_data() -> pd.DataFrame:
 df = load_data()
 
 
-# --- YEDEKLEME YARDIMCILARI ---
-def build_excel_backup(source_df: pd.DataFrame) -> bytes:
-    export_cols = [
-        "id",
-        "tarih",
-        "plaka",
-        "musteri",
-        "marka",
-        "is_tipi",
-        "yapilan_islem",
-        "ucret",
-        "alinan",
-        "kalan",
+# --- YEDEKLEME VE PDF RAPOR YARDIMCILARI ---
+def _find_ttf_font() -> str | None:
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
     ]
-    rename_map = {
-        "id": "Kayıt No",
-        "tarih": "Tarih",
-        "plaka": "Plaka",
-        "musteri": "Müşteri",
-        "marka": "Marka / Model",
-        "is_tipi": "İş Tipi",
-        "yapilan_islem": "Yapılan İşlem",
-        "ucret": "Ücret",
-        "alinan": "Alınan",
-        "kalan": "Kalan",
-    }
-    existing = [c for c in export_cols if c in source_df.columns]
-    exp_df = source_df[existing].rename(columns=rename_map) if not source_df.empty else pd.DataFrame()
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
 
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        exp_df.to_excel(writer, index=False, sheet_name="Tum_Islemler_Yedek")
-    return buf.getvalue()
+
+def _safe_pdf_text(text: str, unicode_enabled: bool) -> str:
+    s = str(text or "").replace("\n", " ").strip()
+    if unicode_enabled:
+        return s
+    tr_map = str.maketrans(
+        {
+            "ğ": "g",
+            "Ğ": "G",
+            "ü": "u",
+            "Ü": "U",
+            "ş": "s",
+            "Ş": "S",
+            "ı": "i",
+            "İ": "I",
+            "ö": "o",
+            "Ö": "O",
+            "ç": "c",
+            "Ç": "C",
+        }
+    )
+    return s.translate(tr_map).encode("latin-1", errors="replace").decode("latin-1")
+
+
+def build_pdf_report(source_df: pd.DataFrame, report_title: str) -> bytes:
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+
+    font_path = _find_ttf_font()
+    unicode_ok = False
+    if font_path:
+        try:
+            pdf.add_font("CustomFont", "", font_path)
+            pdf.set_font("CustomFont", size=13)
+            unicode_ok = True
+        except Exception:
+            unicode_ok = False
+
+    if not unicode_ok:
+        pdf.set_font("Helvetica", size=13)
+
+    tr_now = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%d.%m.%Y %H:%M")
+    pdf.cell(0, 8, _safe_pdf_text(report_title, unicode_ok), ln=True)
+
+    if not unicode_ok:
+        pdf.set_font("Helvetica", size=9)
+    else:
+        pdf.set_font("CustomFont", size=9)
+
+    pdf.cell(0, 5, _safe_pdf_text(f"Olusturulma Tarihi: {tr_now}", unicode_ok), ln=True)
+
+    if source_df.empty:
+        pdf.ln(4)
+        pdf.cell(0, 7, _safe_pdf_text("Kayit bulunamadi.", unicode_ok), ln=True)
+        raw_out = pdf.output()
+        return bytes(raw_out) if isinstance(raw_out, (bytes, bytearray)) else raw_out.encode("latin-1")
+
+    t_is = len(source_df)
+    t_ciro = float(source_df["Ucret_Clean"].sum()) if "Ucret_Clean" in source_df.columns else 0.0
+    t_alinan = float(source_df["Alinan_Clean"].sum()) if "Alinan_Clean" in source_df.columns else 0.0
+    t_kalan = float(source_df["Kalan_Clean"].sum()) if "Kalan_Clean" in source_df.columns else 0.0
+
+    summary_line = (
+        f"Toplam Is: {t_is}  |  Toplam Ucret: {fmt_tl(t_ciro)}  |  "
+        f"Alinan: {fmt_tl(t_alinan)}  |  Kalan: {fmt_tl(t_kalan)}"
+    )
+    pdf.ln(1)
+    pdf.cell(0, 6, _safe_pdf_text(summary_line, unicode_ok), ln=True)
+    pdf.ln(2)
+
+    headers = ["Tarih", "Plaka", "Musteri", "Marka", "Islem", "Ucret", "Alinan", "Kalan"]
+    widths = [24, 28, 46, 34, 83, 24, 24, 24]
+    line_h = 6
+
+    pdf.set_fill_color(230, 234, 240)
+    if unicode_ok:
+        pdf.set_font("CustomFont", size=8)
+    else:
+        pdf.set_font("Helvetica", "B", size=8)
+
+    for w, h in zip(widths, headers):
+        pdf.cell(w, line_h, _safe_pdf_text(h, unicode_ok), border=1, fill=True)
+    pdf.ln(line_h)
+
+    if unicode_ok:
+        pdf.set_font("CustomFont", size=8)
+    else:
+        pdf.set_font("Helvetica", size=8)
+
+    for _, r in source_df.iterrows():
+        u_val = float(r.get("Ucret_Clean", 0.0))
+        k_val = float(r.get("Kalan_Clean", 0.0))
+        a_val = float(r.get("Alinan_Clean", 0.0))
+
+        u_txt = "Ucret Giriniz" if u_val == 0 else fmt_num(u_val)
+        a_txt = fmt_num(a_val)
+        k_txt = "Bekleniyor" if u_val == 0 else ("Odendi" if k_val == 0 else fmt_num(k_val))
+
+        row_vals = [
+            _safe_pdf_text("" if pd.isna(r.get("tarih")) else str(r.get("tarih")), unicode_ok)[:14],
+            _safe_pdf_text(r.get("plaka", ""), unicode_ok)[:18],
+            _safe_pdf_text(r.get("musteri", ""), unicode_ok)[:30],
+            _safe_pdf_text(r.get("marka", ""), unicode_ok)[:22],
+            _safe_pdf_text(r.get("yapilan_islem", ""), unicode_ok)[:58],
+            _safe_pdf_text(u_txt, unicode_ok)[:16],
+            _safe_pdf_text(a_txt, unicode_ok)[:16],
+            _safe_pdf_text(k_txt, unicode_ok)[:16],
+        ]
+        for w, val in zip(widths, row_vals):
+            pdf.cell(w, line_h, val, border=1)
+        pdf.ln(line_h)
+
+    raw_out = pdf.output()
+    return bytes(raw_out) if isinstance(raw_out, (bytes, bytearray)) else raw_out.encode("latin-1")
 
 
 def sync_to_google_sheets(source_df: pd.DataFrame) -> tuple[bool, str]:
@@ -700,17 +798,17 @@ elif menu == "📊 Özet Panel":
                 display_styled_dataframe(ucret_bekleyen_df, compact=True)
 
         st.markdown("---")
-        st.subheader("💾 Manuel Yedekleme")
+        st.subheader("💾 Manuel Yedekleme ve PDF Çıktı")
         yedek_col1, yedek_col2 = st.columns(2)
         with yedek_col1:
-            excel_bytes = build_excel_backup(df)
+            pdf_bytes = build_pdf_report(df, "Akalın Kamyon Tamir Servisi - Tüm İşlemler Raporu")
             tr_simdi = datetime.now(ZoneInfo("Europe/Istanbul"))
             tarih_etiketi = tr_simdi.strftime("%d-%m-%Y_%H-%M")
             st.download_button(
-                label="📥 Tüm Verileri Excel (.xlsx) Yedek İndir",
-                data=excel_bytes,
-                file_name=f"akalin_servis_yedek_{tarih_etiketi}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                label="📄 Tüm Verileri PDF Olarak İndir",
+                data=pdf_bytes,
+                file_name=f"akalin_servis_rapor_{tarih_etiketi}.pdf",
+                mime="application/pdf",
                 use_container_width=True,
             )
         with yedek_col2:
@@ -1089,18 +1187,16 @@ elif menu == "🔍 Müşteri & Plaka Geçmişi":
                             m_col4.metric("Kalan Borç", fmt_tl(t_kalan))
 
                             st.markdown("---")
-                            display_df = get_clean_display_df(filtered_cust_df, compact=True)
-
-                            output = io.BytesIO()
-                            with pd.ExcelWriter(output, engine="openpyxl") as writer:
-                                display_df.to_excel(writer, index=False, sheet_name="Müşteri Geçmişi")
-                            excel_data = output.getvalue()
+                            pdf_data = build_pdf_report(
+                                filtered_cust_df,
+                                f"{selected_cust} - Islem Gecmisi ({start_date} / {end_date})",
+                            )
 
                             st.download_button(
-                                label="📥 Bu Raporu Excel (.xlsx) Olarak İndir",
-                                data=excel_data,
-                                file_name=f"{selected_cust}_islem_gecmisi.xlsx",
-                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                label="📄 Bu Raporu PDF Olarak İndir",
+                                data=pdf_data,
+                                file_name=f"{selected_cust}_islem_gecmisi.pdf",
+                                mime="application/pdf",
                             )
 
                             display_styled_dataframe(filtered_cust_df, compact=True)
