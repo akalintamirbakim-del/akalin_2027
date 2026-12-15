@@ -363,10 +363,32 @@ const CONFIG = {
   TABLE_NAME: "islemler"
 };
 
-const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+function readSavedAuth() {
+  try {
+    return sessionStorage.getItem("akalin_auth") === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeSavedAuth(val) {
+  try {
+    if (val) sessionStorage.setItem("akalin_auth", "1");
+    else sessionStorage.removeItem("akalin_auth");
+  } catch (_) {}
+}
+
+let sb = null;
+try {
+  if (window.supabase && typeof window.supabase.createClient === "function") {
+    sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+  }
+} catch (err) {
+  console.error("Supabase init error:", err);
+}
 
 const state = {
-  loggedIn: sessionStorage.getItem("akalin_auth") === "1",
+  loggedIn: readSavedAuth(),
   menu: "new",
   rows: [],
   loading: false,
@@ -454,28 +476,39 @@ function renderToast() {
 }
 
 async function fetchRows() {
-  state.loading = true;
-  const { data, error } = await sb
-    .from(CONFIG.TABLE_NAME)
-    .select("*")
-    .order("tarih", { ascending: true })
-    .order("id", { ascending: true });
-  state.loading = false;
-  if (error) {
-    setToast("err", `Veri okunamadı: ${error.message}`);
+  if (!sb) {
+    setToast("err", "Supabase istemcisi yüklenemedi. İnternet bağlantısını kontrol edin.");
     state.rows = [];
     return;
   }
-  state.rows = (data || []).map(r => ({
-    ...r,
-    ucret: Number(r.ucret || 0),
-    alinan: Number(r.alinan || 0),
-    kalan: Number(r.kalan || 0)
-  }));
+  state.loading = true;
+  try {
+    const { data, error } = await sb
+      .from(CONFIG.TABLE_NAME)
+      .select("*")
+      .order("tarih", { ascending: true })
+      .order("id", { ascending: true });
+    if (error) {
+      setToast("err", `Veri okunamadı: ${error.message}`);
+      state.rows = [];
+    } else {
+      state.rows = (data || []).map(r => ({
+        ...r,
+        ucret: Number(r.ucret || 0),
+        alinan: Number(r.alinan || 0),
+        kalan: Number(r.kalan || 0)
+      }));
+    }
+  } catch (err) {
+    setToast("err", `Beklenmeyen hata: ${err.message || err}`);
+    state.rows = [];
+  } finally {
+    state.loading = false;
+  }
 }
 
 function logout() {
-  sessionStorage.removeItem("akalin_auth");
+  writeSavedAuth(false);
   state.loggedIn = false;
   syncAuthView();
 }
@@ -491,11 +524,14 @@ function syncAuthView() {
 
 document.getElementById("login-form").addEventListener("submit", e => {
   e.preventDefault();
-  const u = document.getElementById("login-user").value.trim().toLowerCase();
-  const p = document.getElementById("login-pass").value;
+  const u = document.getElementById("login-user").value.trim().toLocaleLowerCase("tr");
+  const p = document.getElementById("login-pass").value.trim();
+  const expectedU = String(CONFIG.APP_USERNAME || "").trim().toLocaleLowerCase("tr");
+  const expectedP = String(CONFIG.APP_PASSWORD || "").trim();
   const msg = document.getElementById("login-msg");
-  if (u === CONFIG.APP_USERNAME.toLowerCase() && p === CONFIG.APP_PASSWORD) {
-    sessionStorage.setItem("akalin_auth", "1");
+
+  if (u === expectedU && p === expectedP) {
+    writeSavedAuth(true);
     state.loggedIn = true;
     msg.style.display = "none";
     syncAuthView();
