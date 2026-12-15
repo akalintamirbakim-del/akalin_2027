@@ -56,51 +56,98 @@
     .app-shell {
       display: flex;
       min-height: 100vh;
+      align-items: stretch;
     }
 
     .sidebar {
-      width: 245px;
+      width: 250px;
       background: var(--panel-2);
       border-right: 1px solid var(--border);
-      padding: 16px 12px;
+      padding: 18px 14px;
       flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      padding: 4px 8px 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+      letter-spacing: 0.2px;
+    }
+
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      padding: 0 10px 8px;
+    }
+
+    .nav-list {
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
 
-    .brand {
-      font-size: 18px;
-      font-weight: 700;
-      padding: 8px 10px 14px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 6px;
-    }
-
     .nav-btn {
       width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
       text-align: left;
       background: transparent;
-      color: var(--text);
+      color: #cbd5e1;
       border: 1px solid transparent;
+      border-left: 3px solid transparent;
       padding: 10px 12px;
       border-radius: 8px;
       cursor: pointer;
       font-size: 14px;
       font-weight: 500;
+      transition: all 0.15s ease;
     }
 
-    .nav-btn:hover { background: rgba(255,255,255,0.05); }
+    .nav-btn .nav-ico {
+      width: 20px;
+      text-align: center;
+      flex-shrink: 0;
+      font-size: 15px;
+    }
+
+    .nav-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+    }
+
     .nav-btn.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.35);
+      border-left-color: var(--accent);
       color: #7dd3fc;
       font-weight: 600;
     }
 
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
     .main {
       flex: 1;
-      padding: 20px;
+      padding: 22px 26px;
       max-width: 1400px;
       width: 100%;
       margin: 0 auto;
@@ -133,8 +180,9 @@
     .mobile-nav .nav-btn {
       width: auto;
       white-space: nowrap;
-      padding: 7px 10px;
-      font-size: 12px;
+      padding: 7px 11px;
+      font-size: 13px;
+      border-left-width: 1px;
     }
 
     h1 { margin: 0 0 6px; font-size: 22px; }
@@ -308,10 +356,10 @@
 
 <script>
 const CONFIG = {
-  SUPABASE_URL: "https://uokvqttzwgiqhsykfbob.supabase.co",
-  SUPABASE_ANON_KEY: "sb_publishable_8j6hHGCTTf-3riGRRvf5cg_oSKb3FXY",
-  APP_USERNAME: "Kadir Akalın",
-  APP_PASSWORD: "Akalın-5444",
+  SUPABASE_URL: "https://YOUR_PROJECT.supabase.co",
+  SUPABASE_ANON_KEY: "YOUR_SUPABASE_ANON_KEY",
+  APP_USERNAME: "admin",
+  APP_PASSWORD: "YOUR_PASSWORD",
   TABLE_NAME: "islemler"
 };
 
@@ -353,12 +401,12 @@ const state = {
 };
 
 const MENUS = [
-  { id: "new", label: "➕ Yeni İş Ekle" },
-  { id: "summary", label: "📊 Özet Panel" },
-  { id: "analytics", label: "📈 Analiz" },
-  { id: "list", label: "📋 İş Listesi & Arama" },
-  { id: "history", label: "🔍 Müşteri & Plaka Geçmişi" },
-  { id: "debts", label: "💰 Müşteri Borçları" }
+  { id: "new", icon: "➕", label: "Yeni İş Ekle" },
+  { id: "summary", icon: "📊", label: "Özet Panel" },
+  { id: "analytics", icon: "📈", label: "Analiz" },
+  { id: "list", icon: "📋", label: "İş Listesi & Arama" },
+  { id: "history", icon: "🔍", label: "Müşteri & Plaka" },
+  { id: "debts", icon: "💰", label: "Müşteri Borçları" }
 ];
 
 function fmtNum(val) {
@@ -379,10 +427,10 @@ function fmtTL(val) {
 
 function esc(str) {
   return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
 }
 
 function rowStatus(r) {
@@ -458,13 +506,18 @@ document.getElementById("login-form").addEventListener("submit", e => {
 });
 
 function renderNav() {
-  const btns = MENUS.map(m =>
-    `<button class="nav-btn ${state.menu === m.id ? "active" : ""}" onclick="selectMenu('${m.id}')">${m.label}</button>`
-  ).join("");
+  const btns = MENUS.map(m => `
+    <button class="nav-btn ${state.menu === m.id ? "active" : ""}" onclick="selectMenu('${m.id}')">
+      <span class="nav-ico">${m.icon}</span>
+      <span>${m.label}</span>
+    </button>
+  `).join("");
+
   document.getElementById("sidebar").innerHTML = `
-    <div class="brand">🚛 Akalın Servis</div>
-    ${btns}
-    <div style="margin-top:auto; padding-top:12px;">
+    <div class="brand"><span>🚛</span><span>Akalın Servis</span></div>
+    <div class="nav-group-label">İşlem Menüsü</div>
+    <div class="nav-list">${btns}</div>
+    <div class="sidebar-footer">
       <button class="secondary" style="width:100%;" onclick="logout()">🚪 Çıkış Yap</button>
     </div>
   `;
@@ -1048,8 +1101,8 @@ function renderSelectedRowPanel(r) {
               <strong>🚛 AKALIN KAMYON TAMİR SERVİSİ</strong>
               <div><strong>Tarih:</strong> ${esc(r.tarih)}</div>
             </div>
-            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")} &nbsp;|&nbsp; <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
-            <p><strong>Marka:</strong> ${esc(r.marka || "-")} &nbsp;|&nbsp; <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
+            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")}  |  <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
+            <p><strong>Marka:</strong> ${esc(r.marka || "-")}  |  <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
             <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:6px; margin:12px 0;">
               <strong>Yapılan İşlem:</strong><br/>${esc(r.yapilan_islem || "-").replace(/\n/g, "<br/>")}
             </div>
