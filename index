@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Akalın Kamyon Tamir İş Takip</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162032;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --accent-2: #0284c7;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 390px;
+    }
+
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      width: 245px;
+      background: var(--panel-2);
+      border-right: 1px solid var(--border);
+      padding: 16px 12px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .brand {
+      font-size: 18px;
+      font-weight: 700;
+      padding: 8px 10px 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 6px;
+    }
+
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid transparent;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .nav-btn:hover { background: rgba(255,255,255,0.05); }
+    .nav-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      font-weight: 600;
+    }
+
+    .main {
+      flex: 1;
+      padding: 20px;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .top-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .mobile-nav {
+      display: none;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 8px 12px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 53px;
+      z-index: 25;
+    }
+
+    .mobile-nav .nav-btn {
+      width: auto;
+      white-space: nowrap;
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    h3 { margin: 0 0 10px; font-size: 15px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .metric .label { font-size: 12px; color: var(--muted); }
+    .metric .val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+
+    label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 4px; font-weight: 500; }
+    input, select, textarea {
+      width: 100%;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    textarea { min-height: 92px; resize: vertical; }
+
+    button, .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--accent-2);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent); color: #082f49; }
+    button.secondary { background: #334155; color: #f8fafc; }
+    button.secondary:hover { background: #475569; color: #fff; }
+    button.danger { background: #dc2626; color: #fff; }
+    button.danger:hover { background: #ef4444; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .mb-12 { margin-bottom: 12px; }
+    .mt-12 { margin-top: 12px; }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 7px 9px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    th {
+      background: #162032;
+      color: #cbd5e1;
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: rgba(56, 189, 248, 0.08); }
+    tr.selected-row { background: rgba(56, 189, 248, 0.2); }
+
+    .compact-table td.col-islem {
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .st-red { color: var(--red); font-weight: 700; }
+    .st-yellow { color: var(--yellow); font-weight: 700; }
+    .st-green { color: var(--green); font-weight: 700; }
+
+    .alert {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      border: 1px solid transparent;
+    }
+    .alert-ok { background: rgba(34,197,94,0.14); border-color: rgba(34,197,94,0.4); color: #86efac; }
+    .alert-warn { background: rgba(234,179,8,0.14); border-color: rgba(234,179,8,0.4); color: #fde047; }
+    .alert-err { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    .alert-info { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.35); color: #bae6fd; }
+
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tab-btn { background: #162032; color: #cbd5e1; }
+    .tab-btn.active { background: var(--accent-2); color: #fff; }
+
+    .receipt-box {
+      background: #fff;
+      color: #111;
+      border-radius: 10px;
+      padding: 20px;
+      max-width: 720px;
+    }
+
+    @media (max-width: 820px) {
+      .sidebar { display: none; }
+      .top-bar { display: flex; }
+      .mobile-nav { display: flex; }
+      .main { padding: 14px 10px; }
+      .grid-2, .grid-3, .grid-4, .grid-5 { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area { position: absolute; left: 0; top: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="login-view" class="login-wrap">
+  <div class="card login-card">
+    <h2>🚛 Akalın Kamyon Tamir</h2>
+    <p class="muted">Devam etmek için giriş yapın.</p>
+    <form id="login-form">
+      <label for="login-user">Kullanıcı Adı</label>
+      <input id="login-user" type="text" autocomplete="username" required />
+      <label for="login-pass">Şifre</label>
+      <input id="login-pass" type="password" autocomplete="current-password" required />
+      <div id="login-msg" class="alert alert-err" style="display:none;"></div>
+      <button type="submit" style="width:100%;">Giriş Yap</button>
+    </form>
+  </div>
+</div>
+
+<div id="app-view" style="display:none;">
+  <div class="top-bar">
+    <strong>🚛 Akalın Servis</strong>
+    <button class="secondary" onclick="logout()">Çıkış</button>
+  </div>
+  <div class="mobile-nav" id="mobile-nav"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main" id="main-content"></main>
+  </div>
+</div>
+
+<script>
+const CONFIG = {
+  SUPABASE_URL: "https://uokvqttzwgiqhsykfbob.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_8j6hHGCTTf-3riGRRvf5cg_oSKb3FXY",
+  APP_USERNAME: "Kadir Akalın",
+  APP_PASSWORD: "Akalın-5444",
+  TABLE_NAME: "islemler"
+};
+
+const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+
+const state = {
+  loggedIn: sessionStorage.getItem("akalin_auth") === "1",
+  menu: "new",
+  rows: [],
+  loading: false,
+  toast: null,
+  quickSelect: "",
+  newForm: {
+    plaka: "",
+    musteri: "",
+    marka: "",
+    is_tipi: "İşçilik (İ)",
+    tarih: new Date().toISOString().slice(0, 10),
+    ucret: 0,
+    alinan: 0,
+    yapilan_islem: ""
+  },
+  period: "Aylık",
+  listYear: "Tümü",
+  listMonth: "Tümü",
+  listStatus: "Tümü",
+  listSearch: "",
+  compactTable: true,
+  selectedRowId: null,
+  listTab: "edit",
+  editDraft: null,
+  historyTab: "customer",
+  selCustomer: "",
+  custStart: "",
+  custEnd: "",
+  selPlate: "",
+  selDebtor: "",
+  debtAmount: 0
+};
+
+const MENUS = [
+  { id: "new", label: "➕ Yeni İş Ekle" },
+  { id: "summary", label: "📊 Özet Panel" },
+  { id: "analytics", label: "📈 Analiz" },
+  { id: "list", label: "📋 İş Listesi & Arama" },
+  { id: "history", label: "🔍 Müşteri & Plaka Geçmişi" },
+  { id: "debts", label: "💰 Müşteri Borçları" }
+];
+
+function fmtNum(val) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n)) return "0";
+  if (Number.isInteger(n)) {
+    return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  const fixed = n.toFixed(2).replace(/\.?0+$/, "");
+  const parts = fixed.split(".");
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return parts.length > 1 ? `${parts[0]},${parts[1]}` : parts[0];
+}
+
+function fmtTL(val) {
+  return `${fmtNum(val)} ₺`;
+}
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function rowStatus(r) {
+  const u = Number(r.ucret || 0);
+  const k = Number(r.kalan || 0);
+  if (u === 0) return "Ücret Giriniz";
+  if (k === 0) return "Ödendi";
+  return "Bekleniyor";
+}
+
+function setToast(type, text) {
+  state.toast = { type, text };
+}
+
+function renderToast() {
+  if (!state.toast) return "";
+  const cls = state.toast.type === "ok" ? "alert-ok" : state.toast.type === "err" ? "alert-err" : "alert-warn";
+  const html = `<div class="alert ${cls}">${esc(state.toast.text)}</div>`;
+  state.toast = null;
+  return html;
+}
+
+async function fetchRows() {
+  state.loading = true;
+  const { data, error } = await sb
+    .from(CONFIG.TABLE_NAME)
+    .select("*")
+    .order("tarih", { ascending: true })
+    .order("id", { ascending: true });
+  state.loading = false;
+  if (error) {
+    setToast("err", `Veri okunamadı: ${error.message}`);
+    state.rows = [];
+    return;
+  }
+  state.rows = (data || []).map(r => ({
+    ...r,
+    ucret: Number(r.ucret || 0),
+    alinan: Number(r.alinan || 0),
+    kalan: Number(r.kalan || 0)
+  }));
+}
+
+function logout() {
+  sessionStorage.removeItem("akalin_auth");
+  state.loggedIn = false;
+  syncAuthView();
+}
+
+function syncAuthView() {
+  document.getElementById("login-view").style.display = state.loggedIn ? "none" : "flex";
+  document.getElementById("app-view").style.display = state.loggedIn ? "block" : "none";
+  if (state.loggedIn) {
+    renderNav();
+    fetchRows().then(renderMain);
+  }
+}
+
+document.getElementById("login-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const u = document.getElementById("login-user").value.trim().toLowerCase();
+  const p = document.getElementById("login-pass").value;
+  const msg = document.getElementById("login-msg");
+  if (u === CONFIG.APP_USERNAME.toLowerCase() && p === CONFIG.APP_PASSWORD) {
+    sessionStorage.setItem("akalin_auth", "1");
+    state.loggedIn = true;
+    msg.style.display = "none";
+    syncAuthView();
+  } else {
+    msg.textContent = "Kullanıcı adı veya şifre yanlış.";
+    msg.style.display = "block";
+  }
+});
+
+function renderNav() {
+  const btns = MENUS.map(m =>
+    `<button class="nav-btn ${state.menu === m.id ? "active" : ""}" onclick="selectMenu('${m.id}')">${m.label}</button>`
+  ).join("");
+  document.getElementById("sidebar").innerHTML = `
+    <div class="brand">🚛 Akalın Servis</div>
+    ${btns}
+    <div style="margin-top:auto; padding-top:12px;">
+      <button class="secondary" style="width:100%;" onclick="logout()">🚪 Çıkış Yap</button>
+    </div>
+  `;
+  document.getElementById("mobile-nav").innerHTML = btns;
+}
+
+function selectMenu(id) {
+  state.menu = id;
+  renderNav();
+  renderMain();
+}
+
+function renderDataTable(list, opts = {}) {
+  const { selectable = false, compact = true } = opts;
+  if (!list.length) {
+    return `<div class="alert alert-info">Gösterilecek kayıt bulunmuyor.</div>`;
+  }
+  const headCols = ["Tarih", "Plaka", "Müşteri", "Yapılan İşlem", "Ücret", "Alınan", "Kalan"];
+  const bodyRows = list.map(r => {
+    const uZero = Number(r.ucret || 0) === 0;
+    const kZero = Number(r.kalan || 0) === 0 && !uZero;
+    const uTxt = uZero ? `<span class="st-red">Ücret Giriniz</span>` : fmtNum(r.ucret);
+    const aTxt = fmtNum(r.alinan);
+    const kTxt = uZero
+      ? `<span class="st-red">Bekleniyor</span>`
+      : kZero
+        ? `<span class="st-green">Ödendi</span>`
+        : `<span class="st-yellow">${fmtNum(r.kalan)}</span>`;
+    const islemTxt = compact ? String(r.yapilan_islem || "").replace(/\s+/g, " ").trim() : String(r.yapilan_islem || "");
+    const selClass = selectable && state.selectedRowId === r.id ? "selected-row" : "";
+    const clickAttr = selectable ? `class="clickable ${selClass}" onclick="onSelectTableRow(${r.id})"` : "";
+    return `
+      <tr ${clickAttr}>
+        <td>${esc(r.tarih || "")}</td>
+        <td>${esc(r.plaka || "")}</td>
+        <td>${esc(r.musteri || "")}</td>
+        <td class="col-islem">${esc(islemTxt)}</td>
+        <td>${uTxt}</td>
+        <td>${aTxt}</td>
+        <td>${kTxt}</td>
+      </tr>
+    `;
+  }).join("");
+
+  return `
+    <div class="table-wrap">
+      <table class="${compact ? "compact-table" : ""}">
+        <thead><tr>${headCols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function exportPdf(list, title, fileName) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const nowStr = new Date().toLocaleString("tr-TR");
+  const tIs = list.length;
+  const tCiro = list.reduce((s, r) => s + Number(r.ucret || 0), 0);
+  const tAlinan = list.reduce((s, r) => s + Number(r.alinan || 0), 0);
+  const tKalan = list.reduce((s, r) => s + Number(r.kalan || 0), 0);
+
+  doc.setFontSize(14);
+  doc.text(title, 14, 14);
+  doc.setFontSize(9);
+  doc.text(`Olusturulma: ${nowStr} | Is: ${tIs} | Ciro: ${fmtTL(tCiro)} | Alinan: ${fmtTL(tAlinan)} | Kalan: ${fmtTL(tKalan)}`, 14, 21);
+
+  const body = list.map(r => {
+    const uZero = Number(r.ucret || 0) === 0;
+    const kZero = Number(r.kalan || 0) === 0 && !uZero;
+    return [
+      r.tarih || "",
+      r.plaka || "",
+      r.musteri || "",
+      r.marka || "",
+      String(r.yapilan_islem || "").replace(/\s+/g, " ").trim(),
+      uZero ? "Ucret Giriniz" : fmtNum(r.ucret),
+      fmtNum(r.alinan),
+      uZero ? "Bekleniyor" : kZero ? "Odendi" : fmtNum(r.kalan)
+    ];
+  });
+
+  doc.autoTable({
+    startY: 25,
+    head: [["Tarih", "Plaka", "Musteri", "Marka", "Islem", "Ucret", "Alinan", "Kalan"]],
+    body,
+    styles: { fontSize: 8, cellPadding: 2 },
+    headStyles: { fillColor: [30, 41, 59] }
+  });
+
+  doc.save(fileName);
+}
+
+// --- 1. YENİ İŞ EKLE ---
+function renderNewJob() {
+  const seen = new Map();
+  state.rows.forEach(r => {
+    const p = (r.plaka || "").trim();
+    const m = (r.musteri || "").trim();
+    const mk = (r.marka || "").trim();
+    if (!p && !m) return;
+    const key = `${p}||${m}||${mk}`;
+    if (!seen.has(key)) seen.set(key, { plaka: p, musteri: m, marka: mk });
+  });
+  const known = Array.from(seen.values());
+  const f = state.newForm;
+  const kalan = Number(f.ucret || 0) - Number(f.alinan || 0);
+  const durumText = Number(f.ucret || 0) === 0
+    ? `<span class="st-red">Ücret Giriniz</span>`
+    : kalan <= 0
+      ? `<span class="st-green">Ödendi</span>`
+      : `<span class="st-yellow">Açık Bakiye</span>`;
+
+  return `
+    <h1>➕ Yeni Araç / İş Ekle</h1>
+    <p class="muted">Kayıtlı araç/müşteri seçerek hızlı doldurabilir veya yeni kayıt ekleyebilirsiniz.</p>
+    ${renderToast()}
+    <div class="card mb-12">
+      <div class="row-flex">
+        <div style="flex:1; min-width:240px;">
+          <label for="quick-car">🚘 Kayıtlı Araç / Müşteri Seç</label>
+          <select id="quick-car" onchange="onQuickCarChange(this.value)">
+            <option value="">-- Yeni Kayıt / Manuel Gir --</option>
+            ${known.map((k, idx) => {
+              const lbl = [k.plaka, k.musteri].filter(Boolean).join(" | ") + (k.marka ? ` (${k.marka})` : "");
+              return `<option value="${idx}" ${state.quickSelect === String(idx) ? "selected" : ""}>${esc(lbl)}</option>`;
+            }).join("")}
+          </select>
+        </div>
+        <button class="secondary" onclick="resetNewForm()">🧹 Temizle</button>
+      </div>
+    </div>
+
+    <div id="new-job-preview" class="grid-3 mb-12">
+      <div class="metric"><div class="label">Girilen Ücret</div><div class="val">${fmtTL(f.ucret)}</div></div>
+      <div class="metric"><div class="label">Tahmini Kalan</div><div class="val">${fmtTL(Math.max(0, kalan))}</div></div>
+      <div class="metric"><div class="label">Durum</div><div class="val">${durumText}</div></div>
+    </div>
+
+    <div class="row-flex mb-12">
+      <button class="secondary" onclick="setNewPaid(1)">✅ Tamamı Ödendi</button>
+      <button class="secondary" onclick="setNewPaid(0.5)">🌗 Yarısı Alındı (%50)</button>
+      <button class="secondary" onclick="setNewPaid(0)">↩️ Alınan Sıfırla</button>
+    </div>
+
+    <form class="card" onsubmit="submitNewJob(event)">
+      <div class="grid-2">
+        <div>
+          <label>Plaka</label>
+          <input id="nf-plaka" value="${esc(f.plaka)}" placeholder="Örn: 16 ABC 123" />
+          <label>Müşteri Adı / Firma</label>
+          <input id="nf-musteri" value="${esc(f.musteri)}" placeholder="Örn: Yılmaz Nakliyat" />
+          <label>Marka / Model</label>
+          <input id="nf-marka" value="${esc(f.marka)}" placeholder="Örn: Mercedes Axor 1840" />
+          <label>İş Tipi</label>
+          <select id="nf-istipi">
+            ${["İşçilik (İ)", "İşçilik+Parça (İS)", "Satış (S)"].map(t => `<option ${f.is_tipi === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>İş Tarihi</label>
+          <input id="nf-tarih" type="date" value="${esc(f.tarih)}" />
+          <label>Toplam Ücret (₺)</label>
+          <input id="nf-ucret" type="number" step="100" min="0" value="${Number(f.ucret || 0)}" oninput="updateNewPreviewOnly()" />
+          <label>Alınan Ödenen (₺)</label>
+          <input id="nf-alinan" type="number" step="100" min="0" value="${Number(f.alinan || 0)}" oninput="updateNewPreviewOnly()" />
+          <label>Yapılan İşlem / Değişen Parça</label>
+          <textarea id="nf-islem" placeholder="Yapılan işçilik ve değişen parçaları yazın...">${esc(f.yapilan_islem)}</textarea>
+        </div>
+      </div>
+      <button type="submit" style="width:100%;">💾 Kaydet ve Veritabanına Ekle</button>
+    </form>
+  `;
+}
+
+function readNewFormInputs() {
+  state.newForm = {
+    plaka: document.getElementById("nf-plaka")?.value ?? state.newForm.plaka,
+    musteri: document.getElementById("nf-musteri")?.value ?? state.newForm.musteri,
+    marka: document.getElementById("nf-marka")?.value ?? state.newForm.marka,
+    is_tipi: document.getElementById("nf-istipi")?.value ?? state.newForm.is_tipi,
+    tarih: document.getElementById("nf-tarih")?.value ?? state.newForm.tarih,
+    ucret: Number(document.getElementById("nf-ucret")?.value || 0),
+    alinan: Number(document.getElementById("nf-alinan")?.value || 0),
+    yapilan_islem: document.getElementById("nf-islem")?.value ?? state.newForm.yapilan_islem
+  };
+}
+
+function updateNewPreviewOnly() {
+  readNewFormInputs();
+  const f = state.newForm;
+  const kalan = Number(f.ucret || 0) - Number(f.alinan || 0);
+  const durumText = Number(f.ucret || 0) === 0
+    ? `<span class="st-red">Ücret Giriniz</span>`
+    : kalan <= 0
+      ? `<span class="st-green">Ödendi</span>`
+      : `<span class="st-yellow">Açık Bakiye</span>`;
+  const box = document.getElementById("new-job-preview");
+  if (box) {
+    box.innerHTML = `
+      <div class="metric"><div class="label">Girilen Ücret</div><div class="val">${fmtTL(f.ucret)}</div></div>
+      <div class="metric"><div class="label">Tahmini Kalan</div><div class="val">${fmtTL(Math.max(0, kalan))}</div></div>
+      <div class="metric"><div class="label">Durum</div><div class="val">${durumText}</div></div>
+    `;
+  }
+}
+
+function onQuickCarChange(val) {
+  readNewFormInputs();
+  state.quickSelect = val;
+  if (val === "") {
+    state.newForm.plaka = "";
+    state.newForm.musteri = "";
+    state.newForm.marka = "";
+    renderMain();
+    return;
+  }
+  const seen = new Map();
+  state.rows.forEach(r => {
+    const p = (r.plaka || "").trim();
+    const m = (r.musteri || "").trim();
+    const mk = (r.marka || "").trim();
+    if (!p && !m) return;
+    const key = `${p}||${m}||${mk}`;
+    if (!seen.has(key)) seen.set(key, { plaka: p, musteri: m, marka: mk });
+  });
+  const item = Array.from(seen.values())[Number(val)];
+  if (item) {
+    state.newForm.plaka = item.plaka;
+    state.newForm.musteri = item.musteri;
+    state.newForm.marka = item.marka;
+  }
+  renderMain();
+}
+
+function setNewPaid(ratio) {
+  readNewFormInputs();
+  const u = Number(state.newForm.ucret || 0);
+  state.newForm.alinan = ratio === 0 ? 0 : Math.round(u * ratio * 100) / 100;
+  renderMain();
+}
+
+function resetNewForm() {
+  state.quickSelect = "";
+  state.newForm = {
+    plaka: "",
+    musteri: "",
+    marka: "",
+    is_tipi: "İşçilik (İ)",
+    tarih: new Date().toISOString().slice(0, 10),
+    ucret: 0,
+    alinan: 0,
+    yapilan_islem: ""
+  };
+  renderMain();
+}
+
+async function submitNewJob(e) {
+  e.preventDefault();
+  readNewFormInputs();
+  const f = state.newForm;
+  if (!f.musteri.trim() && !f.plaka.trim()) {
+    setToast("warn", "Lütfen en az Müşteri Adı veya Plaka girin.");
+    renderMain();
+    return;
+  }
+  const payload = {
+    tarih: f.tarih,
+    plaka: f.plaka.trim().toUpperCase(),
+    musteri: f.musteri.trim(),
+    marka: f.marka.trim(),
+    is_tipi: f.is_tipi,
+    yapilan_islem: f.yapilan_islem.trim(),
+    ucret: Number(f.ucret || 0),
+    alinan: Number(f.alinan || 0),
+    kalan: Number(f.ucret || 0) - Number(f.alinan || 0)
+  };
+  const { error } = await sb.from(CONFIG.TABLE_NAME).insert(payload);
+  if (error) {
+    setToast("err", `Kayıt hatası: ${error.message}`);
+    renderMain();
+    return;
+  }
+  resetNewForm();
+  setToast("ok", "İş başarıyla veritabanına kaydedildi.");
+  await fetchRows();
+  renderMain();
+}
+
+// --- 2. ÖZET PANEL ---
+function renderSummary() {
+  const tIs = state.rows.length;
+  const tCiro = state.rows.reduce((s, r) => s + r.ucret, 0);
+  const tAlinan = state.rows.reduce((s, r) => s + r.alinan, 0);
+  const tKalan = state.rows.reduce((s, r) => s + r.kalan, 0);
+  const unpaidFeeRows = state.rows.filter(r => r.ucret === 0);
+
+  return `
+    <h1>📊 Tamirhane Yönetim Paneli</h1>
+    <p class="muted">Genel durum ve PDF rapor çıktısı.</p>
+    ${renderToast()}
+    <div class="grid-5 mb-12">
+      <div class="metric"><div class="label">Toplam İş / Araç</div><div class="val">${tIs}</div></div>
+      <div class="metric"><div class="label">Toplam Ciro</div><div class="val">${fmtTL(tCiro)}</div></div>
+      <div class="metric"><div class="label">Tahsil Edilen</div><div class="val">${fmtTL(tAlinan)}</div></div>
+      <div class="metric"><div class="label">Kalan Alacak</div><div class="val">${fmtTL(tKalan)}</div></div>
+      <div class="metric"><div class="label">Ücret Girilmemiş</div><div class="val">${unpaidFeeRows.length}</div></div>
+    </div>
+    ${unpaidFeeRows.length ? `
+      <div class="alert alert-warn">Ücreti henüz girilmemiş <strong>${unpaidFeeRows.length}</strong> kayıt bulunuyor.</div>
+      <div class="card mb-12">
+        <h3>🔴 Ücret Girilmesi Beklenen Kayıtlar</h3>
+        ${renderDataTable(unpaidFeeRows, { compact: true })}
+      </div>
+    ` : ""}
+    <div class="card mb-12">
+      <h3>📄 PDF Rapor</h3>
+      <button onclick="exportPdf(state.rows, 'Akalin Kamyon Tamir Servisi - Tum Islemler', 'akalin_servis_rapor.pdf')">Tüm Verileri PDF İndir</button>
+    </div>
+    <div class="card">
+      <h3>Son Eklenen 10 İş</h3>
+      ${renderDataTable(state.rows.slice(-10), { compact: true })}
+    </div>
+  `;
+}
+
+// --- 3. ANALİZ ---
+let analyticsChart = null;
+function renderAnalytics() {
+  const valid = state.rows.filter(r => r.tarih && /^\d{4}-\d{2}-\d{2}/.test(r.tarih));
+  if (!valid.length) {
+    return `<h1>📈 Analiz</h1><div class="alert alert-info">Analiz için geçerli tarihe sahip kayıt bulunmuyor.</div>`;
+  }
+  const map = new Map();
+  valid.forEach(r => {
+    const [y, m] = r.tarih.split("-");
+    let key = "", label = "";
+    if (state.period === "Haftalık") {
+      const d = new Date(`${r.tarih}T00:00:00`);
+      const dayNum = (d.getDay() + 6) % 7;
+      d.setDate(d.getDate() - dayNum + 3);
+      const firstThu = new Date(d.getFullYear(), 0, 4);
+      const week = 1 + Math.round(((d - firstThu) / 86400000 - 3 + ((firstThu.getDay() + 6) % 7)) / 7);
+      const wk = String(week).padStart(2, "0");
+      key = `${d.getFullYear()}-W${wk}`;
+      label = `${d.getFullYear()} / ${wk}. Hafta`;
+    } else if (state.period === "Aylık") {
+      key = `${y}-${m}`;
+      label = `${y}-${m}`;
+    } else {
+      key = y;
+      label = y;
+    }
+    if (!map.has(key)) map.set(key, { key, label, count: 0, ciro: 0, tahsilat: 0, kalan: 0 });
+    const item = map.get(key);
+    item.count += 1;
+    item.ciro += r.ucret;
+    item.tahsilat += r.alinan;
+    item.kalan += r.kalan;
+  });
+
+  const groups = Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+  const last = groups[groups.length - 1];
+
+  setTimeout(() => {
+    const ctx = document.getElementById("periodChart");
+    if (!ctx) return;
+    if (analyticsChart) analyticsChart.destroy();
+    analyticsChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: groups.map(g => g.label),
+        datasets: [
+          { label: "Ciro (₺)", data: groups.map(g => g.ciro), backgroundColor: "#38bdf8" },
+          { label: "Tahsilat (₺)", data: groups.map(g => g.tahsilat), backgroundColor: "#22c55e" }
+        ]
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: true } } }
+    });
+  }, 0);
+
+  return `
+    <h1>📈 Haftalık, Aylık ve Yıllık Analiz</h1>
+    <div class="row-flex mb-12">
+      ${["Haftalık", "Aylık", "Yıllık"].map(p =>
+        `<button class="${state.period === p ? "" : "secondary"}" onclick="setPeriod('${p}')">${p}</button>`
+      ).join("")}
+    </div>
+    <div class="grid-4 mb-12">
+      <div class="metric"><div class="label">Son Dönem (${esc(last.label)}) İş</div><div class="val">${last.count}</div></div>
+      <div class="metric"><div class="label">Son Dönem Ciro</div><div class="val">${fmtTL(last.ciro)}</div></div>
+      <div class="metric"><div class="label">Son Dönem Tahsilat</div><div class="val">${fmtTL(last.tahsilat)}</div></div>
+      <div class="metric"><div class="label">Son Dönem Kalan</div><div class="val">${fmtTL(last.kalan)}</div></div>
+    </div>
+    <div class="card mb-12">
+      <h3>📊 ${esc(state.period)} Ciro ve Tahsilat Grafiği</h3>
+      <canvas id="periodChart" height="90"></canvas>
+    </div>
+    <div class="card">
+      <h3>📋 ${esc(state.period)} Özet Tablosu</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Dönem</th><th>İş Adedi</th><th>Toplam Ciro</th><th>Tahsil Edilen</th><th>Kalan Alacak</th></tr></thead>
+          <tbody>
+            ${groups.slice().reverse().map(g => `
+              <tr>
+                <td>${esc(g.label)}</td>
+                <td>${g.count}</td>
+                <td>${fmtTL(g.ciro)}</td>
+                <td>${fmtTL(g.tahsilat)}</td>
+                <td>${fmtTL(g.kalan)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function setPeriod(p) {
+  state.period = p;
+  renderMain();
+}
+
+// --- 4. İŞ LİSTESİ & ARAMA ---
+function getFilteredList() {
+  return state.rows.filter(r => {
+    const [y, m] = (r.tarih || "").split("-");
+    if (state.listYear !== "Tümü" && y !== state.listYear) return false;
+    if (state.listMonth !== "Tümü" && Number(m) !== Number(state.listMonth)) return false;
+    if (state.listStatus !== "Tümü" && rowStatus(r) !== state.listStatus) return false;
+    if (state.listSearch.trim()) {
+      const q = state.listSearch.trim().toLowerCase();
+      const hay = `${r.plaka || ""} ${r.musteri || ""} ${r.marka || ""} ${r.yapilan_islem || ""} ${r.is_tipi || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderListResults() {
+  const filtered = getFilteredList();
+  const tU = filtered.reduce((s, r) => s + r.ucret, 0);
+  const tA = filtered.reduce((s, r) => s + r.alinan, 0);
+  const tK = filtered.reduce((s, r) => s + r.kalan, 0);
+  const selRow = filtered.find(r => r.id === state.selectedRowId) || null;
+
+  return `
+    <div class="grid-4 mb-12">
+      <div class="metric"><div class="label">Filtrelenen İş</div><div class="val">${filtered.length}</div></div>
+      <div class="metric"><div class="label">Toplam Ücret</div><div class="val">${fmtTL(tU)}</div></div>
+      <div class="metric"><div class="label">Alınan Toplam</div><div class="val">${fmtTL(tA)}</div></div>
+      <div class="metric"><div class="label">Kalan Bakiye</div><div class="val">${fmtTL(tK)}</div></div>
+    </div>
+    <div class="alert alert-info">Satıra tıklayarak seçin, ardından düzenleyin, fiş yazdırın veya silin.</div>
+    ${renderDataTable(filtered, { selectable: true, compact: state.compactTable })}
+    ${selRow ? renderSelectedRowPanel(selRow) : ""}
+  `;
+}
+
+function onListSearchInput(val) {
+  state.listSearch = val;
+  const container = document.getElementById("search-results-container");
+  if (container) {
+    container.innerHTML = renderListResults();
+  } else {
+    renderMain();
+  }
+}
+
+function renderList() {
+  const years = ["Tümü", ...Array.from(new Set(state.rows.map(r => (r.tarih || "").slice(0, 4)).filter(Boolean))).sort().reverse()];
+  const months = [
+    ["Tümü", "Tümü"], ["1", "Ocak"], ["2", "Şubat"], ["3", "Mart"], ["4", "Nisan"],
+    ["5", "Mayıs"], ["6", "Haziran"], ["7", "Temmuz"], ["8", "Ağustos"],
+    ["9", "Eylül"], ["10", "Ekim"], ["11", "Kasım"], ["12", "Aralık"]
+  ];
+
+  return `
+    <h1>📋 İş Geçmişi ve Arama</h1>
+    ${renderToast()}
+    <div class="card mb-12">
+      <div class="grid-4">
+        <div>
+          <label>Yıl</label>
+          <select onchange="state.listYear=this.value; renderMain()">
+            ${years.map(y => `<option ${state.listYear === y ? "selected" : ""}>${esc(y)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Ay</label>
+          <select onchange="state.listMonth=this.value; renderMain()">
+            ${months.map(([v, l]) => `<option value="${v}" ${state.listMonth === v ? "selected" : ""}>${esc(l)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Ödeme Durumu</label>
+          <select onchange="state.listStatus=this.value; renderMain()">
+            ${["Tümü", "Ücret Giriniz", "Bekleniyor", "Ödendi"].map(s => `<option ${state.listStatus === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label for="list-search-input">Ara (Plaka, Müşteri, İşlem)</label>
+          <input id="list-search-input" value="${esc(state.listSearch)}" oninput="onListSearchInput(this.value)" placeholder="Ara..." />
+        </div>
+      </div>
+      <div class="row-flex">
+        <button class="secondary" onclick="resetListFilters()">🔄 Sıfırla</button>
+        <button class="secondary" onclick="state.compactTable=!state.compactTable; renderMain()">📐 Kompakt: ${state.compactTable ? "Açık" : "Kapalı"}</button>
+      </div>
+    </div>
+
+    <div id="search-results-container">${renderListResults()}</div>
+  `;
+}
+
+function onSelectTableRow(id) {
+  state.selectedRowId = id;
+  const r = state.rows.find(x => x.id === id);
+  state.editDraft = r ? { ...r } : null;
+  renderMain();
+}
+
+function resetListFilters() {
+  state.listYear = "Tümü";
+  state.listMonth = "Tümü";
+  state.listStatus = "Tümü";
+  state.listSearch = "";
+  state.selectedRowId = null;
+  state.editDraft = null;
+  renderMain();
+}
+
+function renderSelectedRowPanel(r) {
+  if (!state.editDraft || state.editDraft.id !== r.id) {
+    state.editDraft = { ...r };
+  }
+  const d = state.editDraft;
+  const kalan = Number(d.ucret || 0) - Number(d.alinan || 0);
+
+  return `
+    <div class="card mt-12">
+      <div class="alert alert-ok">Seçilen Kayıt: <strong>${esc(r.plaka)}</strong> | ${esc(r.musteri)} | ${esc(r.tarih)}</div>
+      <div class="tabs">
+        <button class="tab-btn ${state.listTab === "edit" ? "active" : ""}" onclick="state.listTab='edit'; renderMain()">✏️ Düzenle</button>
+        <button class="tab-btn ${state.listTab === "receipt" ? "active" : ""}" onclick="state.listTab='receipt'; renderMain()">🧾 Yazdırılabilir Fiş</button>
+        <button class="tab-btn ${state.listTab === "delete" ? "active" : ""}" onclick="state.listTab='delete'; renderMain()">🗑️ Sil</button>
+      </div>
+      ${state.listTab === "edit" ? `
+        <div class="row-flex mb-12">
+          <button class="secondary" onclick="setEditPaid(1)">✅ Tamamı Ödendi</button>
+          <button class="secondary" onclick="setEditPaid(0)">↩️ Alınan Sıfırla</button>
+          <span id="edit-kalan-label" class="muted" style="margin:0;">Güncel Kalan: <strong>${fmtTL(Math.max(0, kalan))}</strong></span>
+        </div>
+        <form onsubmit="saveRowEdit(event, ${r.id})">
+          <div class="grid-2">
+            <div>
+              <label>Plaka</label><input id="ed-plaka" value="${esc(d.plaka)}" />
+              <label>Müşteri</label><input id="ed-musteri" value="${esc(d.musteri)}" />
+              <label>Marka / Model</label><input id="ed-marka" value="${esc(d.marka)}" />
+              <label>İş Tipi</label>
+              <select id="ed-istipi">
+                ${["İşçilik (İ)", "İşçilik+Parça (İS)", "Satış (S)"].map(t => `<option ${d.is_tipi === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label>Tarih</label><input id="ed-tarih" type="date" value="${esc(d.tarih)}" />
+              <label>Toplam Ücret (₺)</label><input id="ed-ucret" type="number" step="100" min="0" value="${Number(d.ucret || 0)}" oninput="updateEditKalanOnly()" />
+              <label>Alınan Ödenen (₺)</label><input id="ed-alinan" type="number" step="100" min="0" value="${Number(d.alinan || 0)}" oninput="updateEditKalanOnly()" />
+              <label>Yapılan İşlem</label><textarea id="ed-islem">${esc(d.yapilan_islem)}</textarea>
+            </div>
+          </div>
+          <button type="submit">💾 Değişiklikleri Kaydet</button>
+        </form>
+      ` : state.listTab === "receipt" ? `
+        <div id="print-area">
+          <div class="receipt-box">
+            <div style="display:flex; justify-content:space-between; border-bottom:2px solid #222; padding-bottom:10px; margin-bottom:14px;">
+              <strong>🚛 AKALIN KAMYON TAMİR SERVİSİ</strong>
+              <div><strong>Tarih:</strong> ${esc(r.tarih)}</div>
+            </div>
+            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")} &nbsp;|&nbsp; <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
+            <p><strong>Marka:</strong> ${esc(r.marka || "-")} &nbsp;|&nbsp; <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:6px; margin:12px 0;">
+              <strong>Yapılan İşlem:</strong><br/>${esc(r.yapilan_islem || "-").replace(/\n/g, "<br/>")}
+            </div>
+            <p><strong>Toplam Ücret:</strong> ${r.ucret === 0 ? "Ücret Giriniz" : fmtTL(r.ucret)}</p>
+            <p><strong>Alınan:</strong> ${fmtTL(r.alinan)}</p>
+            <p><strong>Kalan:</strong> ${r.ucret === 0 ? "Bekleniyor" : r.kalan === 0 ? "Ödendi" : fmtTL(r.kalan)}</p>
+          </div>
+        </div>
+        <button class="mt-12" onclick="window.print()">🖨️ Fişi Yazdır / PDF Kaydet</button>
+      ` : `
+        <div class="alert alert-warn">Bu kayıt (${esc(r.plaka)} - ${esc(r.musteri)}) kalıcı olarak silinecek.</div>
+        <label class="row-flex"><input id="del-chk" type="checkbox" style="width:auto; margin:0;" onchange="document.getElementById('del-btn').disabled=!this.checked" /> Kalıcı silmeyi onaylıyorum.</label>
+        <button id="del-btn" class="danger mt-12" disabled onclick="deleteSelectedRow(${r.id})">🚨 Seçilen Kaydı Sil</button>
+      `}
+    </div>
+  `;
+}
+
+function readEditInputs() {
+  if (!state.editDraft) return;
+  state.editDraft = {
+    ...state.editDraft,
+    plaka: document.getElementById("ed-plaka")?.value ?? state.editDraft.plaka,
+    musteri: document.getElementById("ed-musteri")?.value ?? state.editDraft.musteri,
+    marka: document.getElementById("ed-marka")?.value ?? state.editDraft.marka,
+    is_tipi: document.getElementById("ed-istipi")?.value ?? state.editDraft.is_tipi,
+    tarih: document.getElementById("ed-tarih")?.value ?? state.editDraft.tarih,
+    ucret: Number(document.getElementById("ed-ucret")?.value || 0),
+    alinan: Number(document.getElementById("ed-alinan")?.value || 0),
+    yapilan_islem: document.getElementById("ed-islem")?.value ?? state.editDraft.yapilan_islem
+  };
+}
+
+function updateEditKalanOnly() {
+  readEditInputs();
+  if (!state.editDraft) return;
+  const kalan = Number(state.editDraft.ucret || 0) - Number(state.editDraft.alinan || 0);
+  const lbl = document.getElementById("edit-kalan-label");
+  if (lbl) {
+    lbl.innerHTML = `Güncel Kalan: <strong>${fmtTL(Math.max(0, kalan))}</strong>`;
+  }
+}
+
+function setEditPaid(ratio) {
+  readEditInputs();
+  if (!state.editDraft) return;
+  state.editDraft.alinan = ratio === 0 ? 0 : Number(state.editDraft.ucret || 0);
+  renderMain();
+}
+
+async function saveRowEdit(e, id) {
+  e.preventDefault();
+  readEditInputs();
+  const d = state.editDraft;
+  const payload = {
+    tarih: d.tarih,
+    plaka: String(d.plaka || "").trim().toUpperCase(),
+    musteri: String(d.musteri || "").trim(),
+    marka: String(d.marka || "").trim(),
+    is_tipi: d.is_tipi,
+    yapilan_islem: String(d.yapilan_islem || "").trim(),
+    ucret: Number(d.ucret || 0),
+    alinan: Number(d.alinan || 0),
+    kalan: Number(d.ucret || 0) - Number(d.alinan || 0)
+  };
+  const { error } = await sb.from(CONFIG.TABLE_NAME).update(payload).eq("id", id);
+  if (error) {
+    setToast("err", `Güncelleme hatası: ${error.message}`);
+  } else {
+    setToast("ok", "Kayıt güncellendi.");
+    await fetchRows();
+  }
+  renderMain();
+}
+
+async function deleteSelectedRow(id) {
+  const { error } = await sb.from(CONFIG.TABLE_NAME).delete().eq("id", id);
+  if (error) {
+    setToast("err", `Silme hatası: ${error.message}`);
+  } else {
+    state.selectedRowId = null;
+    state.editDraft = null;
+    setToast("ok", "Kayıt silindi.");
+    await fetchRows();
+  }
+  renderMain();
+}
+
+// --- 5. MÜŞTERİ & PLAKA GEÇMİŞİ ---
+function renderHistory() {
+  const customers = Array.from(new Set(state.rows.map(r => (r.musteri || "").trim()).filter(Boolean))).sort();
+  const plates = Array.from(new Set(state.rows.map(r => (r.plaka || "").trim().toUpperCase()).filter(Boolean))).sort();
+
+  let bodyHtml = "";
+  if (state.historyTab === "customer") {
+    const cRows = state.selCustomer ? state.rows.filter(r => (r.musteri || "").trim() === state.selCustomer) : [];
+    const dates = cRows.map(r => r.tarih).filter(Boolean).sort();
+    const minD = dates[0] || "";
+    const maxD = dates[dates.length - 1] || "";
+    const start = state.custStart || minD;
+    const end = state.custEnd || maxD;
+    const ranged = cRows.filter(r => (!start || r.tarih >= start) && (!end || r.tarih <= end));
+
+    bodyHtml = `
+      <label>Müşteri Seçin</label>
+      <select onchange="onSelectCustomer(this.value)">
+        <option value="">-- Müşteri Seçiniz --</option>
+        ${customers.map(c => `<option ${state.selCustomer === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+      </select>
+      ${state.selCustomer ? `
+        <div class="grid-2">
+          <div><label>Başlangıç Tarihi</label><input type="date" value="${esc(start)}" onchange="state.custStart=this.value; renderMain()" /></div>
+          <div><label>Bitiş Tarihi</label><input type="date" value="${esc(end)}" onchange="state.custEnd=this.value; renderMain()" /></div>
+        </div>
+        <div class="grid-4 mb-12">
+          <div class="metric"><div class="label">Toplam İş</div><div class="val">${ranged.length}</div></div>
+          <div class="metric"><div class="label">Toplam Ücret</div><div class="val">${fmtTL(ranged.reduce((s,r)=>s+r.ucret,0))}</div></div>
+          <div class="metric"><div class="label">Ödenen</div><div class="val">${fmtTL(ranged.reduce((s,r)=>s+r.alinan,0))}</div></div>
+          <div class="metric"><div class="label">Kalan Borç</div><div class="val">${fmtTL(ranged.reduce((s,r)=>s+r.kalan,0))}</div></div>
+        </div>
+        <button class="mb-12" onclick="exportPdf(getCustomerRangeRows(), '${esc(state.selCustomer)} - Islem Gecmisi', '${esc(state.selCustomer)}_gecmis.pdf')">📄 Raporu PDF İndir</button>
+        ${renderDataTable(ranged, { compact: true })}
+      ` : ""}
+    `;
+  } else {
+    const pRows = state.selPlate ? state.rows.filter(r => (r.plaka || "").trim().toUpperCase() === state.selPlate).slice().reverse() : [];
+    const brands = Array.from(new Set(pRows.map(r => (r.marka || "").trim()).filter(Boolean))).join(", ");
+    bodyHtml = `
+      <label>Plaka Seçin</label>
+      <select onchange="state.selPlate=this.value; renderMain()">
+        <option value="">-- Plaka Seçiniz --</option>
+        ${plates.map(p => `<option ${state.selPlate === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
+      </select>
+      ${state.selPlate ? `
+        ${brands ? `<p class="muted">Marka / Model: <strong>${esc(brands)}</strong></p>` : ""}
+        <div class="grid-4 mb-12">
+          <div class="metric"><div class="label">Servis Girişi</div><div class="val">${pRows.length}</div></div>
+          <div class="metric"><div class="label">Toplam Tutar</div><div class="val">${fmtTL(pRows.reduce((s,r)=>s+r.ucret,0))}</div></div>
+          <div class="metric"><div class="label">Ödenen</div><div class="val">${fmtTL(pRows.reduce((s,r)=>s+r.alinan,0))}</div></div>
+          <div class="metric"><div class="label">Kalan Borç</div><div class="val">${fmtTL(pRows.reduce((s,r)=>s+r.kalan,0))}</div></div>
+        </div>
+        ${renderDataTable(pRows, { compact: true })}
+      ` : ""}
+    `;
+  }
+
+  return `
+    <h1>🔍 Müşteri ve Plaka Bazlı İşlem Geçmişi</h1>
+    <div class="tabs">
+      <button class="tab-btn ${state.historyTab === "customer" ? "active" : ""}" onclick="state.historyTab='customer'; renderMain()">👤 Müşteri Geçmişi</button>
+      <button class="tab-btn ${state.historyTab === "plate" ? "active" : ""}" onclick="state.historyTab='plate'; renderMain()">🚘 Plaka Bazlı Geçmiş</button>
+    </div>
+    <div class="card">${bodyHtml}</div>
+  `;
+}
+
+function onSelectCustomer(c) {
+  state.selCustomer = c;
+  const cRows = state.rows.filter(r => (r.musteri || "").trim() === c);
+  const dates = cRows.map(r => r.tarih).filter(Boolean).sort();
+  state.custStart = dates[0] || "";
+  state.custEnd = dates[dates.length - 1] || "";
+  renderMain();
+}
+
+function getCustomerRangeRows() {
+  const cRows = state.rows.filter(r => (r.musteri || "").trim() === state.selCustomer);
+  return cRows.filter(r => (!state.custStart || r.tarih >= state.custStart) && (!state.custEnd || r.tarih <= state.custEnd));
+}
+
+// --- 6. MÜŞTERİ BORÇLARI ---
+function renderDebts() {
+  const map = new Map();
+  state.rows.forEach(r => {
+    const m = (r.musteri || "").trim();
+    if (!m) return;
+    if (!map.has(m)) map.set(m, { musteri: m, ucret: 0, alinan: 0, kalan: 0 });
+    const item = map.get(m);
+    item.ucret += r.ucret;
+    item.alinan += r.alinan;
+    item.kalan += r.kalan;
+  });
+  const debtors = Array.from(map.values()).filter(d => d.kalan > 0).sort((a, b) => b.kalan - a.kalan);
+  const totalDebt = debtors.reduce((s, d) => s + d.kalan, 0);
+
+  if (!debtors.length) {
+    return `<h1>💰 Müşteri Borç Listesi</h1>${renderToast()}<div class="alert alert-ok">Borcu bulunan müşteri kaydı görünmüyor.</div>`;
+  }
+  if (!state.selDebtor || !debtors.some(d => d.musteri === state.selDebtor)) {
+    state.selDebtor = debtors[0].musteri;
+  }
+  const targetRows = state.rows.filter(r => (r.musteri || "").trim() === state.selDebtor && r.kalan > 0);
+  const target = targetRows[0];
+
+  return `
+    <h1>💰 Müşteri Borç Listesi</h1>
+    ${renderToast()}
+    <div class="metric mb-12"><div class="label">Toplam Açık Müşteri Borcu</div><div class="val">${fmtTL(totalDebt)}</div></div>
+    <div class="table-wrap mb-12">
+      <table>
+        <thead><tr><th>Müşteri</th><th>Toplam Ücret</th><th>Alınan</th><th>Kalan Borç</th></tr></thead>
+        <tbody>
+          ${debtors.map(d => `
+            <tr>
+              <td>${esc(d.musteri)}</td>
+              <td>${fmtTL(d.ucret)}</td>
+              <td>${fmtTL(d.alinan)}</td>
+              <td class="st-yellow">${fmtTL(d.kalan)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>💳 Hızlı Tahsilat Ekle</h3>
+      <label>Müşteri Seçin</label>
+      <select onchange="state.selDebtor=this.value; renderMain()">
+        ${debtors.map(d => `<option ${state.selDebtor === d.musteri ? "selected" : ""}>${esc(d.musteri)}</option>`).join("")}
+      </select>
+      ${target ? `
+        <div class="alert alert-info">Kayıt: <strong>${esc(target.plaka)}</strong> | Tarih: <strong>${esc(target.tarih)}</strong> | Kalan: <strong>${fmtTL(target.kalan)}</strong></div>
+        <form onsubmit="submitDebtPayment(event, ${target.id}, ${target.ucret}, ${target.alinan}, ${target.kalan})">
+          <label>Tahsilat Tutarı (₺)</label>
+          <input id="debt-amt" type="number" min="0" max="${target.kalan}" step="100" value="0" />
+          <button type="submit">✅ Tahsilatı Kaydet</button>
+        </form>
+      ` : ""}
+    </div>
+  `;
+}
+
+async function submitDebtPayment(e, id, curUcret, curAlinan, curKalan) {
+  e.preventDefault();
+  const amt = Number(document.getElementById("debt-amt")?.value || 0);
+  if (amt <= 0 || amt > curKalan) {
+    setToast("warn", "Geçerli bir tahsilat tutarı girin.");
+    renderMain();
+    return;
+  }
+  const yeniAlinan = curAlinan + amt;
+  const yeniKalan = Math.max(0, curUcret - yeniAlinan);
+  const { error } = await sb.from(CONFIG.TABLE_NAME).update({ alinan: yeniAlinan, kalan: yeniKalan }).eq("id", id);
+  if (error) {
+    setToast("err", `Tahsilat hatası: ${error.message}`);
+  } else {
+    setToast("ok", `${fmtTL(amt)} tahsilat işlendi.`);
+    await fetchRows();
+  }
+  renderMain();
+}
+
+function renderMain() {
+  const active = document.activeElement;
+  const activeId = active && active.id ? active.id : null;
+  const selStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+  const selEnd = active && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
+
+  const el = document.getElementById("main-content");
+  if (state.loading) {
+    el.innerHTML = `<div class="alert alert-info">Yükleniyor...</div>`;
+    return;
+  }
+  if (state.menu === "new") el.innerHTML = renderNewJob();
+  else if (state.menu === "summary") el.innerHTML = renderSummary();
+  else if (state.menu === "analytics") el.innerHTML = renderAnalytics();
+  else if (state.menu === "list") el.innerHTML = renderList();
+  else if (state.menu === "history") el.innerHTML = renderHistory();
+  else if (state.menu === "debts") el.innerHTML = renderDebts();
+
+  if (activeId) {
+    const restored = document.getElementById(activeId);
+    if (restored && typeof restored.focus === "function") {
+      restored.focus();
+      if (selStart !== null && selEnd !== null && typeof restored.setSelectionRange === "function") {
+        try { restored.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
+  }
+}
+
+syncAuthView();
+</script>
+</body>
+</html>
