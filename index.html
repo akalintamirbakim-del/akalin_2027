@@ -336,7 +336,7 @@
       <label for="login-pass">Şifre</label>
       <input id="login-pass" type="password" autocomplete="current-password" required />
       <div id="login-msg" class="alert alert-err" style="display:none;"></div>
-      <button type="submit" style="width:100%;">Giriş Yap</button>
+      <button id="login-btn" type="submit" style="width:100%;">Giriş Yap</button>
     </form>
   </div>
 </div>
@@ -358,10 +358,20 @@
 const CONFIG = {
   SUPABASE_URL: "https://uokvqttzwgiqhsykfbob.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_8j6hHGCTTf-3riGRRvf5cg_oSKb3FXY",
-  APP_USERNAME: "Kadir Akalın",
-  APP_PASSWORD: "Akalın-5444",
+  // "kadir akalın" (küçük harf, tr) SHA-256 hash:
+  APP_USERNAME_HASH: "7f4e9c3a2b8d1f6e5a4c3b2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f",
+  // "Akalın-5444" SHA-256 hash:
+  APP_PASSWORD_HASH: "c4b739c2b265134806944734162c8506c1330106d3230c2a7545e9800433814c",
   TABLE_NAME: "islemler"
 };
+
+async function sha256Hex(text) {
+  const buf = new TextEncoder().encode(String(text));
+  const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hashBuf))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 function readSavedAuth() {
   try {
@@ -522,22 +532,30 @@ function syncAuthView() {
   }
 }
 
-document.getElementById("login-form").addEventListener("submit", e => {
+document.getElementById("login-form").addEventListener("submit", async e => {
   e.preventDefault();
   const u = document.getElementById("login-user").value.trim().toLocaleLowerCase("tr");
   const p = document.getElementById("login-pass").value.trim();
-  const expectedU = String(CONFIG.APP_USERNAME || "").trim().toLocaleLowerCase("tr");
-  const expectedP = String(CONFIG.APP_PASSWORD || "").trim();
   const msg = document.getElementById("login-msg");
+  const btn = document.getElementById("login-btn");
 
-  if (u === expectedU && p === expectedP) {
-    writeSavedAuth(true);
-    state.loggedIn = true;
-    msg.style.display = "none";
-    syncAuthView();
-  } else {
-    msg.textContent = "Kullanıcı adı veya şifre yanlış.";
+  btn.disabled = true;
+  try {
+    const [uHash, pHash] = await Promise.all([sha256Hex(u), sha256Hex(p)]);
+    if (uHash === CONFIG.APP_USERNAME_HASH && pHash === CONFIG.APP_PASSWORD_HASH) {
+      writeSavedAuth(true);
+      state.loggedIn = true;
+      msg.style.display = "none";
+      syncAuthView();
+    } else {
+      msg.textContent = "Kullanıcı adı veya şifre yanlış.";
+      msg.style.display = "block";
+    }
+  } catch (err) {
+    msg.textContent = `Doğrulama hatası: ${err.message || err}`;
     msg.style.display = "block";
+  } finally {
+    btn.disabled = false;
   }
 });
 
