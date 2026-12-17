@@ -358,9 +358,7 @@
 const CONFIG = {
   SUPABASE_URL: "https://uokvqttzwgiqhsykfbob.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_8j6hHGCTTf-3riGRRvf5cg_oSKb3FXY",
-  // "kadir akalın" (küçük harf, tr) SHA-256 hash:
   APP_USERNAME_HASH: "bdecc21a49048b0f416a397c8a3f3b9a7c355e223bcfac7047d3b6b51c922aa5",
-  // "Akalın-5444" SHA-256 hash:
   APP_PASSWORD_HASH: "ae8c9767839bba9701ee2df90afbdbfd4bd08db283dfd48c0d1115a943515ded",
   TABLE_NAME: "islemler"
 };
@@ -459,10 +457,10 @@ function fmtTL(val) {
 
 function esc(str) {
   return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
 }
 
 function rowStatus(r) {
@@ -1151,8 +1149,8 @@ function renderSelectedRowPanel(r) {
               <strong>🚛 AKALIN KAMYON TAMİR SERVİSİ</strong>
               <div><strong>Tarih:</strong> ${esc(r.tarih)}</div>
             </div>
-            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")} &nbsp;|&nbsp; <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
-            <p><strong>Marka:</strong> ${esc(r.marka || "-")} &nbsp;|&nbsp; <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
+            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")}  |  <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
+            <p><strong>Marka:</strong> ${esc(r.marka || "-")}  |  <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
             <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:6px; margin:12px 0;">
               <strong>Yapılan İşlem:</strong><br/>${esc(r.yapilan_islem || "-").replace(/\n/g, "<br/>")}
             </div>
