@@ -402,6 +402,7 @@ const state = {
   loading: false,
   toast: null,
   quickSelect: "",
+  autoFilledPlateKey: "",
   newForm: {
     plaka: "",
     musteri: "",
@@ -457,10 +458,51 @@ function fmtTL(val) {
 
 function esc(str) {
   return String(str ?? "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function normalizePlate(val) {
+  return String(val || "")
+    .trim()
+    .toLocaleUpperCase("tr")
+    .replace(/[^A-Z0-9ÇĞİÖŞÜ]/g, "");
+}
+
+function findPlateRecord(plateVal) {
+  const key = normalizePlate(plateVal);
+  if (!key) return null;
+  for (let i = state.rows.length - 1; i >= 0; i--) {
+    const r = state.rows[i];
+    if (normalizePlate(r.plaka) === key) {
+      return {
+        key,
+        plaka: (r.plaka || "").trim().toLocaleUpperCase("tr"),
+        musteri: (r.musteri || "").trim(),
+        marka: (r.marka || "").trim()
+      };
+    }
+  }
+  return null;
+}
+
+function getUniquePlates() {
+  const map = new Map();
+  for (let i = state.rows.length - 1; i >= 0; i--) {
+    const r = state.rows[i];
+    const p = (r.plaka || "").trim().toLocaleUpperCase("tr");
+    const key = normalizePlate(p);
+    if (!key || map.has(key)) continue;
+    map.set(key, {
+      key,
+      plaka: p,
+      musteri: (r.musteri || "").trim(),
+      marka: (r.marka || "").trim()
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, "tr"));
 }
 
 function rowStatus(r) {
@@ -675,6 +717,7 @@ function renderNewJob() {
     if (!seen.has(key)) seen.set(key, { plaka: p, musteri: m, marka: mk });
   });
   const known = Array.from(seen.values());
+  const uniquePlates = getUniquePlates();
   const f = state.newForm;
   const kalan = Number(f.ucret || 0) - Number(f.alinan || 0);
   const durumText = Number(f.ucret || 0) === 0
@@ -685,7 +728,7 @@ function renderNewJob() {
 
   return `
     <h1>➕ Yeni Araç / İş Ekle</h1>
-    <p class="muted">Kayıtlı araç/müşteri seçerek hızlı doldurabilir veya yeni kayıt ekleyebilirsiniz.</p>
+    <p class="muted">Plaka yazarken kayıtlı plaka eşleşirse müşteri ve marka otomatik doldurulur; isterseniz listeden de seçebilirsiniz.</p>
     ${renderToast()}
     <div class="card mb-12">
       <div class="row-flex">
@@ -718,31 +761,73 @@ function renderNewJob() {
     <form class="card" onsubmit="submitNewJob(event)">
       <div class="grid-2">
         <div>
-          <label>Plaka</label>
-          <input id="nf-plaka" value="${esc(f.plaka)}" placeholder="Örn: 16 ABC 123" />
-          <label>Müşteri Adı / Firma</label>
-          <input id="nf-musteri" value="${esc(f.musteri)}" placeholder="Örn: Yılmaz Nakliyat" />
-          <label>Marka / Model</label>
-          <input id="nf-marka" value="${esc(f.marka)}" placeholder="Örn: Mercedes Axor 1840" />
-          <label>İş Tipi</label>
+          <label for="nf-plaka">Plaka (Kayıtlı Plakada Otomatik Doldurur)</label>
+          <input id="nf-plaka" list="plate-suggestions" value="${esc(f.plaka)}" oninput="onPlateInput(this.value)" placeholder="Örn: 16 ABC 123" />
+          <datalist id="plate-suggestions">
+            ${uniquePlates.map(item => `<option value="${esc(item.plaka)}">${esc([item.musteri, item.marka].filter(Boolean).join(" - "))}</option>`).join("")}
+          </datalist>
+          <div id="plate-match-hint" class="muted" style="margin-top:-6px; margin-bottom:10px;">
+            ${state.autoFilledPlateKey ? `✅ Kayıtlı plaka eşleşti: müşteri ve marka otomatik dolduruldu.` : ""}
+          </div>
+          <label for="nf-musteri">Müşteri Adı / Firma</label>
+          <input id="nf-musteri" value="${esc(f.musteri)}" oninput="onManualCustomerOrBrandInput()" placeholder="Örn: Yılmaz Nakliyat" />
+          <label for="nf-marka">Marka / Model</label>
+          <input id="nf-marka" value="${esc(f.marka)}" oninput="onManualCustomerOrBrandInput()" placeholder="Örn: Mercedes Axor 1840" />
+          <label for="nf-istipi">İş Tipi</label>
           <select id="nf-istipi">
             ${["İşçilik (İ)", "İşçilik+Parça (İS)", "Satış (S)"].map(t => `<option ${f.is_tipi === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
           </select>
         </div>
         <div>
-          <label>İş Tarihi</label>
+          <label for="nf-tarih">İş Tarihi</label>
           <input id="nf-tarih" type="date" value="${esc(f.tarih)}" />
-          <label>Toplam Ücret (₺)</label>
+          <label for="nf-ucret">Toplam Ücret (₺)</label>
           <input id="nf-ucret" type="number" step="100" min="0" value="${Number(f.ucret || 0)}" oninput="updateNewPreviewOnly()" />
-          <label>Alınan Ödenen (₺)</label>
+          <label for="nf-alinan">Alınan Ödenen (₺)</label>
           <input id="nf-alinan" type="number" step="100" min="0" value="${Number(f.alinan || 0)}" oninput="updateNewPreviewOnly()" />
-          <label>Yapılan İşlem / Değişen Parça</label>
+          <label for="nf-islem">Yapılan İşlem / Değişen Parça</label>
           <textarea id="nf-islem" placeholder="Yapılan işçilik ve değişen parçaları yazın...">${esc(f.yapilan_islem)}</textarea>
         </div>
       </div>
       <button type="submit" style="width:100%;">💾 Kaydet ve Veritabanına Ekle</button>
     </form>
   `;
+}
+
+function onPlateInput(rawVal) {
+  readNewFormInputs();
+  const match = findPlateRecord(rawVal);
+  const musteriEl = document.getElementById("nf-musteri");
+  const markaEl = document.getElementById("nf-marka");
+  const hintEl = document.getElementById("plate-match-hint");
+
+  if (match) {
+    const canFillCustomer = !state.newForm.musteri.trim() || state.autoFilledPlateKey === match.key;
+    const canFillBrand = !state.newForm.marka.trim() || state.autoFilledPlateKey === match.key;
+
+    if (canFillCustomer && match.musteri) {
+      state.newForm.musteri = match.musteri;
+      if (musteriEl) musteriEl.value = match.musteri;
+    }
+    if (canFillBrand && match.marka) {
+      state.newForm.marka = match.marka;
+      if (markaEl) markaEl.value = match.marka;
+    }
+    state.autoFilledPlateKey = match.key;
+    if (hintEl) {
+      hintEl.textContent = `✅ Kayıtlı plaka bulundu (${match.plaka}): müşteri ve marka otomatik dolduruldu.`;
+    }
+  } else {
+    state.autoFilledPlateKey = "";
+    if (hintEl) {
+      hintEl.textContent = "";
+    }
+  }
+}
+
+function onManualCustomerOrBrandInput() {
+  readNewFormInputs();
+  state.autoFilledPlateKey = "";
 }
 
 function readNewFormInputs() {
@@ -784,6 +869,7 @@ function onQuickCarChange(val) {
     state.newForm.plaka = "";
     state.newForm.musteri = "";
     state.newForm.marka = "";
+    state.autoFilledPlateKey = "";
     renderMain();
     return;
   }
@@ -801,6 +887,7 @@ function onQuickCarChange(val) {
     state.newForm.plaka = item.plaka;
     state.newForm.musteri = item.musteri;
     state.newForm.marka = item.marka;
+    state.autoFilledPlateKey = normalizePlate(item.plaka);
   }
   renderMain();
 }
@@ -814,6 +901,7 @@ function setNewPaid(ratio) {
 
 function resetNewForm() {
   state.quickSelect = "";
+  state.autoFilledPlateKey = "";
   state.newForm = {
     plaka: "",
     musteri: "",
@@ -838,7 +926,7 @@ async function submitNewJob(e) {
   }
   const payload = {
     tarih: f.tarih,
-    plaka: f.plaka.trim().toUpperCase(),
+    plaka: f.plaka.trim().toLocaleUpperCase("tr"),
     musteri: f.musteri.trim(),
     marka: f.marka.trim(),
     is_tipi: f.is_tipi,
@@ -1149,8 +1237,8 @@ function renderSelectedRowPanel(r) {
               <strong>🚛 AKALIN KAMYON TAMİR SERVİSİ</strong>
               <div><strong>Tarih:</strong> ${esc(r.tarih)}</div>
             </div>
-            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")}  |  <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
-            <p><strong>Marka:</strong> ${esc(r.marka || "-")}  |  <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
+            <p><strong>Müşteri:</strong> ${esc(r.musteri || "-")} &nbsp;|&nbsp; <strong>Plaka:</strong> ${esc(r.plaka || "-")}</p>
+            <p><strong>Marka:</strong> ${esc(r.marka || "-")} &nbsp;|&nbsp; <strong>İş Tipi:</strong> ${esc(r.is_tipi || "-")}</p>
             <div style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:6px; margin:12px 0;">
               <strong>Yapılan İşlem:</strong><br/>${esc(r.yapilan_islem || "-").replace(/\n/g, "<br/>")}
             </div>
@@ -1207,7 +1295,7 @@ async function saveRowEdit(e, id) {
   const d = state.editDraft;
   const payload = {
     tarih: d.tarih,
-    plaka: String(d.plaka || "").trim().toUpperCase(),
+    plaka: String(d.plaka || "").trim().toLocaleUpperCase("tr"),
     musteri: String(d.musteri || "").trim(),
     marka: String(d.marka || "").trim(),
     is_tipi: d.is_tipi,
@@ -1241,7 +1329,7 @@ async function deleteSelectedRow(id) {
 
 function renderHistory() {
   const customers = Array.from(new Set(state.rows.map(r => (r.musteri || "").trim()).filter(Boolean))).sort();
-  const plates = Array.from(new Set(state.rows.map(r => (r.plaka || "").trim().toUpperCase()).filter(Boolean))).sort();
+  const plates = Array.from(new Set(state.rows.map(r => (r.plaka || "").trim().toLocaleUpperCase("tr")).filter(Boolean))).sort();
 
   let bodyHtml = "";
   if (state.historyTab === "customer") {
@@ -1275,7 +1363,7 @@ function renderHistory() {
       ` : ""}
     `;
   } else {
-    const pRows = state.selPlate ? state.rows.filter(r => (r.plaka || "").trim().toUpperCase() === state.selPlate).slice().reverse() : [];
+    const pRows = state.selPlate ? state.rows.filter(r => (r.plaka || "").trim().toLocaleUpperCase("tr") === state.selPlate).slice().reverse() : [];
     const brands = Array.from(new Set(pRows.map(r => (r.marka || "").trim()).filter(Boolean))).join(", ");
     bodyHtml = `
       <label>Plaka Seçin</label>
