@@ -6,8 +6,9 @@
   <title>Akalın Kamyon Tamir İş Takip</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/pdfmake.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/vfs_fonts.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -712,58 +713,108 @@ function renderDataTable(list, opts = {}) {
 }
 
 function exportPdf(list, title, fileName) {
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  if (!window.pdfMake) {
+    window.print();
+    return;
+  }
   const nowStr = new Date().toLocaleString("tr-TR");
   const tIs = list.length;
   const tCiro = list.reduce((s, r) => s + Number(r.ucret || 0), 0);
   const tAlinan = list.reduce((s, r) => s + Number(r.alinan || 0), 0);
   const tKalan = list.reduce((s, r) => s + Number(r.kalan || 0), 0);
 
-  doc.setFontSize(14);
-  doc.text(title, 14, 14);
-  doc.setFontSize(9);
-  doc.text(`Olusturulma: ${nowStr} | Is: ${tIs} | Ciro: ${fmtTL(tCiro)} | Alinan: ${fmtTL(tAlinan)} | Kalan: ${fmtTL(tKalan)}`, 14, 21);
+  const headers = ["Tarih", "Plaka", "Müşteri", "Marka", "İşlem", "Ücret", "Alınan", "Kalan"].map(text => ({
+    text,
+    bold: true,
+    color: "#ffffff",
+    fillColor: "#1e293b"
+  }));
 
-  const body = list.map(r => {
-    const uZero = Number(r.ucret || 0) === 0;
-    const kZero = Number(r.kalan || 0) === 0 && !uZero;
-    return [
-      r.tarih || "",
-      r.plaka || "",
-      r.musteri || "",
-      r.marka || "",
-      String(r.yapilan_islem || "").replace(/\s+/g, " ").trim(),
-      uZero ? "Ucret Giriniz" : fmtNum(r.ucret),
-      fmtNum(r.alinan),
-      uZero ? "Bekleniyor" : kZero ? "Odendi" : fmtNum(r.kalan)
-    ];
-  });
+  const body = [
+    headers,
+    ...list.map(r => {
+      const uZero = Number(r.ucret || 0) === 0;
+      const kZero = Number(r.kalan || 0) === 0 && !uZero;
+      return [
+        r.tarih || "",
+        r.plaka || "",
+        r.musteri || "",
+        r.marka || "",
+        String(r.yapilan_islem || "").replace(/\s+/g, " ").trim(),
+        uZero ? "Ücret Giriniz" : fmtNum(r.ucret),
+        fmtNum(r.alinan),
+        uZero ? "Bekleniyor" : kZero ? "Ödendi" : fmtNum(r.kalan)
+      ];
+    })
+  ];
 
-  doc.autoTable({
-    startY: 25,
-    head: [["Tarih", "Plaka", "Musteri", "Marka", "Islem", "Ucret", "Alinan", "Kalan"]],
-    body,
-    styles: { fontSize: 8, cellPadding: 2 },
-    headStyles: { fillColor: [30, 41, 59] }
-  });
+  const docDefinition = {
+    pageOrientation: "landscape",
+    pageSize: "A4",
+    pageMargins: [24, 28, 24, 28],
+    defaultStyle: { font: "Roboto", fontSize: 8 },
+    content: [
+      { text: title, fontSize: 13, bold: true, margin: [0, 0, 0, 4] },
+      {
+        text: `Oluşturulma: ${nowStr} | İş: ${tIs} | Ciro: ${fmtTL(tCiro)} | Alınan: ${fmtTL(tAlinan)} | Kalan: ${fmtTL(tKalan)}`,
+        fontSize: 8.5,
+        color: "#475569",
+        margin: [0, 0, 0, 10]
+      },
+      {
+        table: {
+          headerRows: 1,
+          widths: [58, 62, 95, 78, "*", 52, 52, 52],
+          body
+        },
+        layout: {
+          fillColor: (rowIndex) => (rowIndex === 0 ? "#1e293b" : rowIndex % 2 === 0 ? "#f8fafc" : null),
+          hLineColor: () => "#cbd5e1",
+          vLineColor: () => "#cbd5e1"
+        }
+      }
+    ]
+  };
 
-  doc.save(fileName);
+  pdfMake.createPdf(docDefinition).download(fileName || "akalin_servis_rapor.pdf");
+}
+
+function exportExcel(list, fileName) {
+  if (!window.XLSX) {
+    exportCsv(list, (fileName || "akalin_servis_yedek").replace(/\.xlsx$/i, ".csv"));
+    return;
+  }
+
+  const rows = list.map(r => ({
+    ID: r.id ?? "",
+    Tarih: r.tarih ?? "",
+    Plaka: r.plaka ?? "",
+    Müşteri: r.musteri ?? "",
+    Marka: r.marka ?? "",
+    "İş Tipi": r.is_tipi ?? "",
+    "Yapılan İşlem": String(r.yapilan_islem || "").replace(/\r?\n/g, " ").trim(),
+    "Ücret (₺)": Number(r.ucret || 0),
+    "Alınan (₺)": Number(r.alinan || 0),
+    "Kalan (₺)": Number(r.kalan || 0),
+    Durum: rowStatus(r)
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws["!cols"] = [
+    { wch: 8 }, { wch: 12 }, { wch: 15 }, { wch: 24 }, { wch: 20 },
+    { wch: 16 }, { wch: 42 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "İşlemler");
+  const stamp = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, fileName || `akalin_servis_${stamp}.xlsx`);
 }
 
 function exportCsv(list, fileName) {
   const headers = [
-    "ID",
-    "Tarih",
-    "Plaka",
-    "Musteri",
-    "Marka",
-    "Is Tipi",
-    "Yapilan Islem",
-    "Ucret",
-    "Alinan",
-    "Kalan",
-    "Durum"
+    "ID", "Tarih", "Plaka", "Musteri", "Marka", "Is Tipi",
+    "Yapilan Islem", "Ucret", "Alinan", "Kalan", "Durum"
   ];
 
   const csvEscape = val => {
@@ -1063,7 +1114,7 @@ function renderSummary() {
 
   return `
     <h1>📊 Tamirhane Yönetim Paneli</h1>
-    <p class="muted">Genel durum, PDF rapor çıktısı ve CSV / Excel yedekleme.</p>
+    <p class="muted">Genel durum, Türkçe karakter destekli PDF rapor, Excel (.xlsx) ve CSV yedekleme.</p>
     ${renderToast()}
     <div class="grid-5 mb-12">
       <div class="metric"><div class="label">Toplam İş / Araç</div><div class="val">${tIs}</div></div>
@@ -1082,8 +1133,9 @@ function renderSummary() {
     <div class="card mb-12">
       <h3>📄 Rapor ve Yedekleme</h3>
       <div class="row-flex">
-        <button onclick="exportPdf(state.rows, 'Akalin Kamyon Tamir Servisi - Tum Islemler', 'akalin_servis_rapor.pdf')">Tüm Verileri PDF İndir</button>
-        <button class="secondary" onclick="exportCsv(state.rows, 'akalin_servis_yedek.csv')">📥 CSV / Excel Yedek İndir</button>
+        <button onclick="exportPdf(state.rows, 'Akalın Kamyon Tamir Servisi - Tüm İşlemler', 'akalin_servis_rapor.pdf')">Tüm Verileri PDF İndir</button>
+        <button onclick="exportExcel(state.rows, 'akalin_servis_yedek.xlsx')">📊 Excel (.xlsx) İndir</button>
+        <button class="secondary" onclick="exportCsv(state.rows, 'akalin_servis_yedek.csv')">📥 CSV Yedek İndir</button>
       </div>
     </div>
     <div class="card">
@@ -1492,7 +1544,10 @@ function renderHistory() {
           <div class="metric"><div class="label">Ödenen</div><div class="val">${fmtTL(ranged.reduce((s,r)=>s+r.alinan,0))}</div></div>
           <div class="metric"><div class="label">Kalan Borç</div><div class="val">${fmtTL(ranged.reduce((s,r)=>s+r.kalan,0))}</div></div>
         </div>
-        <button class="mb-12" onclick="exportPdf(getCustomerRangeRows(), '${esc(state.selCustomer)} - Islem Gecmisi', '${esc(state.selCustomer)}_gecmis.pdf')">📄 Raporu PDF İndir</button>
+        <div class="row-flex mb-12">
+          <button onclick="exportPdf(getCustomerRangeRows(), '${esc(state.selCustomer)} - İşlem Geçmişi', '${esc(state.selCustomer)}_gecmis.pdf')">📄 Raporu PDF İndir</button>
+          <button class="secondary" onclick="exportExcel(getCustomerRangeRows(), '${esc(state.selCustomer)}_gecmis.xlsx')">📊 Excel (.xlsx) İndir</button>
+        </div>
         ${renderDataTable(ranged, { compact: true })}
       ` : ""}
     `;
