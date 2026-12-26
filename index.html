@@ -358,8 +358,20 @@
 const CONFIG = {
   SUPABASE_URL: "https://uokvqttzwgiqhsykfbob.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_8j6hHGCTTf-3riGRRvf5cg_oSKb3FXY",
-  APP_USERNAME_HASH: "bdecc21a49048b0f416a397c8a3f3b9a7c355e223bcfac7047d3b6b51c922aa5",
-  APP_PASSWORD_HASH: "ae8c9767839bba9701ee2df90afbdbfd4bd08db283dfd48c0d1115a943515ded",
+  USERS: [
+    {
+      role: "admin",
+      label: "Yönetici",
+      userHash: "bdecc21a49048b0f416a397c8a3f3b9a7c355e223bcfac7047d3b6b51c922aa5",
+      passHash: "ae8c9767839bba9701ee2df90afbdbfd4bd08db283dfd48c0d1115a943515ded"
+    },
+    {
+      role: "viewer",
+      label: "İzleyici (Salt Okunur)",
+      userHash: "REPLACE_WITH_VIEWER_USERNAME_SHA256_HEX",
+      passHash: "REPLACE_WITH_VIEWER_PASSWORD_SHA256_HEX"
+    }
+  ],
   TABLE_NAME: "islemler"
 };
 
@@ -373,16 +385,17 @@ async function sha256Hex(text) {
 
 function readSavedAuth() {
   try {
-    return sessionStorage.getItem("akalin_auth") === "1";
+    const raw = sessionStorage.getItem("akalin_auth_role");
+    return raw === "admin" || raw === "viewer" ? raw : null;
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
-function writeSavedAuth(val) {
+function writeSavedAuth(role) {
   try {
-    if (val) sessionStorage.setItem("akalin_auth", "1");
-    else sessionStorage.removeItem("akalin_auth");
+    if (role) sessionStorage.setItem("akalin_auth_role", role);
+    else sessionStorage.removeItem("akalin_auth_role");
   } catch (_) {}
 }
 
@@ -395,9 +408,12 @@ try {
   console.error("Supabase init error:", err);
 }
 
+const initialRole = readSavedAuth();
+
 const state = {
-  loggedIn: readSavedAuth(),
-  menu: "new",
+  loggedIn: Boolean(initialRole),
+  role: initialRole || "admin",
+  menu: initialRole === "viewer" ? "list" : "new",
   rows: [],
   loading: false,
   toast: null,
@@ -420,7 +436,7 @@ const state = {
   listSearch: "",
   compactTable: true,
   selectedRowId: null,
-  listTab: "edit",
+  listTab: "receipt",
   editDraft: null,
   historyTab: "customer",
   selCustomer: "",
@@ -431,14 +447,27 @@ const state = {
   debtAmount: 0
 };
 
-const MENUS = [
-  { id: "new", icon: "➕", label: "Yeni İş Ekle" },
-  { id: "summary", icon: "📊", label: "Özet Panel" },
-  { id: "analytics", icon: "📈", label: "Analiz" },
-  { id: "list", icon: "📋", label: "İş Listesi & Arama" },
-  { id: "history", icon: "🔍", label: "Müşteri & Plaka" },
-  { id: "debts", icon: "💰", label: "Müşteri Borçları" }
-];
+function isAdmin() {
+  return state.role === "admin";
+}
+
+function getAllowedMenus() {
+  if (isAdmin()) {
+    return [
+      { id: "new", icon: "➕", label: "Yeni İş Ekle" },
+      { id: "summary", icon: "📊", label: "Özet Panel" },
+      { id: "analytics", icon: "📈", label: "Analiz" },
+      { id: "list", icon: "📋", label: "İş Listesi & Arama" },
+      { id: "history", icon: "🔍", label: "Müşteri & Plaka" },
+      { id: "debts", icon: "💰", label: "Müşteri Borçları" }
+    ];
+  }
+  return [
+    { id: "list", icon: "📋", label: "İş Listesi & Arama" },
+    { id: "history", icon: "🔍", label: "Müşteri & Plaka" },
+    { id: "debts", icon: "💰", label: "Müşteri Borçları" }
+  ];
+}
 
 function fmtNum(val) {
   const n = Number(val || 0);
@@ -558,7 +587,7 @@ async function fetchRows() {
 }
 
 function logout() {
-  writeSavedAuth(false);
+  writeSavedAuth(null);
   state.loggedIn = false;
   syncAuthView();
 }
@@ -567,6 +596,13 @@ function syncAuthView() {
   document.getElementById("login-view").style.display = state.loggedIn ? "none" : "flex";
   document.getElementById("app-view").style.display = state.loggedIn ? "block" : "none";
   if (state.loggedIn) {
+    const allowed = getAllowedMenus();
+    if (!allowed.some(m => m.id === state.menu)) {
+      state.menu = allowed[0].id;
+    }
+    if (!isAdmin() && state.listTab !== "receipt") {
+      state.listTab = "receipt";
+    }
     renderNav();
     fetchRows().then(renderMain);
   }
@@ -582,8 +618,13 @@ document.getElementById("login-form").addEventListener("submit", async e => {
   btn.disabled = true;
   try {
     const [uHash, pHash] = await Promise.all([sha256Hex(u), sha256Hex(p)]);
-    if (uHash === CONFIG.APP_USERNAME_HASH && pHash === CONFIG.APP_PASSWORD_HASH) {
-      writeSavedAuth(true);
+    const matched = (CONFIG.USERS || []).find(
+      item => item.userHash === uHash && item.passHash === pHash
+    );
+    if (matched) {
+      state.role = matched.role;
+      state.menu = matched.role === "viewer" ? "list" : "new";
+      writeSavedAuth(matched.role);
       state.loggedIn = true;
       msg.style.display = "none";
       syncAuthView();
@@ -600,15 +641,18 @@ document.getElementById("login-form").addEventListener("submit", async e => {
 });
 
 function renderNav() {
-  const btns = MENUS.map(m => `
+  const menus = getAllowedMenus();
+  const btns = menus.map(m => `
     <button class="nav-btn ${state.menu === m.id ? "active" : ""}" onclick="selectMenu('${m.id}')">
       <span class="nav-ico">${m.icon}</span>
       <span>${m.label}</span>
     </button>
   `).join("");
 
+  const roleBadge = isAdmin() ? "Yönetici Hesabı" : "İzleyici (Salt Okunur)";
   document.getElementById("sidebar").innerHTML = `
     <div class="brand"><span>🚛</span><span>Akalın Servis</span></div>
+    <div class="muted" style="padding:0 10px 6px; margin:0;">${esc(roleBadge)}</div>
     <div class="nav-group-label">İşlem Menüsü</div>
     <div class="nav-list">${btns}</div>
     <div class="sidebar-footer">
@@ -619,6 +663,7 @@ function renderNav() {
 }
 
 function selectMenu(id) {
+  if (!getAllowedMenus().some(m => m.id === id)) return;
   state.menu = id;
   renderNav();
   renderMain();
@@ -706,7 +751,61 @@ function exportPdf(list, title, fileName) {
   doc.save(fileName);
 }
 
+function exportCsv(list, fileName) {
+  const headers = [
+    "ID",
+    "Tarih",
+    "Plaka",
+    "Musteri",
+    "Marka",
+    "Is Tipi",
+    "Yapilan Islem",
+    "Ucret",
+    "Alinan",
+    "Kalan",
+    "Durum"
+  ];
+
+  const csvEscape = val => {
+    const str = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
+  const lines = [
+    headers.map(csvEscape).join(";"),
+    ...list.map(r => [
+      r.id ?? "",
+      r.tarih ?? "",
+      r.plaka ?? "",
+      r.musteri ?? "",
+      r.marka ?? "",
+      r.is_tipi ?? "",
+      String(r.yapilan_islem || "").replace(/\r?\n/g, " ").trim(),
+      Number(r.ucret || 0).toFixed(2).replace(".", ","),
+      Number(r.alinan || 0).toFixed(2).replace(".", ","),
+      Number(r.kalan || 0).toFixed(2).replace(".", ","),
+      rowStatus(r)
+    ].map(csvEscape).join(";"))
+  ];
+
+  const bom = "\uFEFF";
+  const blob = new Blob([bom + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = fileName || `akalin_servis_yedek_${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function renderNewJob() {
+  if (!isAdmin()) {
+    return `<div class="alert alert-warn">Bu ekrana yalnızca yönetici hesabı erişebilir.</div>`;
+  }
   const seen = new Map();
   state.rows.forEach(r => {
     const p = (r.plaka || "").trim();
@@ -917,6 +1016,11 @@ function resetNewForm() {
 
 async function submitNewJob(e) {
   e.preventDefault();
+  if (!isAdmin()) {
+    setToast("err", "Bu işlem için yetkiniz yok.");
+    renderMain();
+    return;
+  }
   readNewFormInputs();
   const f = state.newForm;
   if (!f.musteri.trim() && !f.plaka.trim()) {
@@ -948,6 +1052,9 @@ async function submitNewJob(e) {
 }
 
 function renderSummary() {
+  if (!isAdmin()) {
+    return `<div class="alert alert-warn">Bu ekrana yalnızca yönetici hesabı erişebilir.</div>`;
+  }
   const tIs = state.rows.length;
   const tCiro = state.rows.reduce((s, r) => s + r.ucret, 0);
   const tAlinan = state.rows.reduce((s, r) => s + r.alinan, 0);
@@ -956,7 +1063,7 @@ function renderSummary() {
 
   return `
     <h1>📊 Tamirhane Yönetim Paneli</h1>
-    <p class="muted">Genel durum ve PDF rapor çıktısı.</p>
+    <p class="muted">Genel durum, PDF rapor çıktısı ve CSV / Excel yedekleme.</p>
     ${renderToast()}
     <div class="grid-5 mb-12">
       <div class="metric"><div class="label">Toplam İş / Araç</div><div class="val">${tIs}</div></div>
@@ -973,8 +1080,11 @@ function renderSummary() {
       </div>
     ` : ""}
     <div class="card mb-12">
-      <h3>📄 PDF Rapor</h3>
-      <button onclick="exportPdf(state.rows, 'Akalin Kamyon Tamir Servisi - Tum Islemler', 'akalin_servis_rapor.pdf')">Tüm Verileri PDF İndir</button>
+      <h3>📄 Rapor ve Yedekleme</h3>
+      <div class="row-flex">
+        <button onclick="exportPdf(state.rows, 'Akalin Kamyon Tamir Servisi - Tum Islemler', 'akalin_servis_rapor.pdf')">Tüm Verileri PDF İndir</button>
+        <button class="secondary" onclick="exportCsv(state.rows, 'akalin_servis_yedek.csv')">📥 CSV / Excel Yedek İndir</button>
+      </div>
     </div>
     <div class="card">
       <h3>Son Eklenen 10 İş</h3>
@@ -985,6 +1095,9 @@ function renderSummary() {
 
 let analyticsChart = null;
 function renderAnalytics() {
+  if (!isAdmin()) {
+    return `<div class="alert alert-warn">Bu ekrana yalnızca yönetici hesabı erişebilir.</div>`;
+  }
   const valid = state.rows.filter(r => r.tarih && /^\d{4}-\d{2}-\d{2}/.test(r.tarih));
   if (!valid.length) {
     return `<h1>📈 Analiz</h1><div class="alert alert-info">Analiz için geçerli tarihe sahip kayıt bulunmuyor.</div>`;
@@ -1102,6 +1215,9 @@ function renderListResults() {
   const tA = filtered.reduce((s, r) => s + r.alinan, 0);
   const tK = filtered.reduce((s, r) => s + r.kalan, 0);
   const selRow = filtered.find(r => r.id === state.selectedRowId) || null;
+  const infoText = isAdmin()
+    ? "Satıra tıklayarak seçin, ardından düzenleyin, fiş yazdırın veya silin."
+    : "Satıra tıklayarak seçin ve fiş detayını görüntüleyin/yazdırın (bu hesap yalnızca görüntüleme yetkisine sahiptir).";
 
   return `
     <div class="grid-4 mb-12">
@@ -1110,7 +1226,7 @@ function renderListResults() {
       <div class="metric"><div class="label">Alınan Toplam</div><div class="val">${fmtTL(tA)}</div></div>
       <div class="metric"><div class="label">Kalan Bakiye</div><div class="val">${fmtTL(tK)}</div></div>
     </div>
-    <div class="alert alert-info">Satıra tıklayarak seçin, ardından düzenleyin, fiş yazdırın veya silin.</div>
+    <div class="alert alert-info">${esc(infoText)}</div>
     ${renderDataTable(filtered, { selectable: true, compact: state.compactTable })}
     ${selRow ? renderSelectedRowPanel(selRow) : ""}
   `;
@@ -1176,6 +1292,9 @@ function onSelectTableRow(id) {
   state.selectedRowId = id;
   const r = state.rows.find(x => x.id === id);
   state.editDraft = r ? { ...r } : null;
+  if (!isAdmin()) {
+    state.listTab = "receipt";
+  }
   renderMain();
 }
 
@@ -1195,16 +1314,21 @@ function renderSelectedRowPanel(r) {
   }
   const d = state.editDraft;
   const kalan = Number(d.ucret || 0) - Number(d.alinan || 0);
+  const activeTab = isAdmin() ? state.listTab : "receipt";
 
   return `
     <div class="card mt-12">
       <div class="alert alert-ok">Seçilen Kayıt: <strong>${esc(r.plaka)}</strong> | ${esc(r.musteri)} | ${esc(r.tarih)}</div>
       <div class="tabs">
-        <button class="tab-btn ${state.listTab === "edit" ? "active" : ""}" onclick="state.listTab='edit'; renderMain()">✏️ Düzenle</button>
-        <button class="tab-btn ${state.listTab === "receipt" ? "active" : ""}" onclick="state.listTab='receipt'; renderMain()">🧾 Yazdırılabilir Fiş</button>
-        <button class="tab-btn ${state.listTab === "delete" ? "active" : ""}" onclick="state.listTab='delete'; renderMain()">🗑️ Sil</button>
+        ${isAdmin() ? `
+          <button class="tab-btn ${activeTab === "edit" ? "active" : ""}" onclick="state.listTab='edit'; renderMain()">✏️ Düzenle</button>
+        ` : ""}
+        <button class="tab-btn ${activeTab === "receipt" ? "active" : ""}" onclick="state.listTab='receipt'; renderMain()">🧾 Yazdırılabilir Fiş</button>
+        ${isAdmin() ? `
+          <button class="tab-btn ${activeTab === "delete" ? "active" : ""}" onclick="state.listTab='delete'; renderMain()">🗑️ Sil</button>
+        ` : ""}
       </div>
-      ${state.listTab === "edit" ? `
+      ${activeTab === "edit" && isAdmin() ? `
         <div class="row-flex mb-12">
           <button class="secondary" onclick="setEditPaid(1)">✅ Tamamı Ödendi</button>
           <button class="secondary" onclick="setEditPaid(0)">↩️ Alınan Sıfırla</button>
@@ -1230,7 +1354,7 @@ function renderSelectedRowPanel(r) {
           </div>
           <button type="submit">💾 Değişiklikleri Kaydet</button>
         </form>
-      ` : state.listTab === "receipt" ? `
+      ` : activeTab === "receipt" ? `
         <div id="print-area">
           <div class="receipt-box">
             <div style="display:flex; justify-content:space-between; border-bottom:2px solid #222; padding-bottom:10px; margin-bottom:14px;">
@@ -1248,11 +1372,11 @@ function renderSelectedRowPanel(r) {
           </div>
         </div>
         <button class="mt-12" onclick="window.print()">🖨️ Fişi Yazdır / PDF Kaydet</button>
-      ` : `
+      ` : isAdmin() ? `
         <div class="alert alert-warn">Bu kayıt (${esc(r.plaka)} - ${esc(r.musteri)}) kalıcı olarak silinecek.</div>
         <label class="row-flex"><input id="del-chk" type="checkbox" style="width:auto; margin:0;" onchange="document.getElementById('del-btn').disabled=!this.checked" /> Kalıcı silmeyi onaylıyorum.</label>
         <button id="del-btn" class="danger mt-12" disabled onclick="deleteSelectedRow(${r.id})">🚨 Seçilen Kaydı Sil</button>
-      `}
+      ` : ""}
     </div>
   `;
 }
@@ -1291,6 +1415,11 @@ function setEditPaid(ratio) {
 
 async function saveRowEdit(e, id) {
   e.preventDefault();
+  if (!isAdmin()) {
+    setToast("err", "Düzenleme yetkiniz yok.");
+    renderMain();
+    return;
+  }
   readEditInputs();
   const d = state.editDraft;
   const payload = {
@@ -1315,6 +1444,11 @@ async function saveRowEdit(e, id) {
 }
 
 async function deleteSelectedRow(id) {
+  if (!isAdmin()) {
+    setToast("err", "Silme yetkiniz yok.");
+    renderMain();
+    return;
+  }
   const { error } = await sb.from(CONFIG.TABLE_NAME).delete().eq("id", id);
   if (error) {
     setToast("err", `Silme hatası: ${error.message}`);
@@ -1450,26 +1584,33 @@ function renderDebts() {
         </tbody>
       </table>
     </div>
-    <div class="card">
-      <h3>💳 Hızlı Tahsilat Ekle</h3>
-      <label>Müşteri Seçin</label>
-      <select onchange="state.selDebtor=this.value; renderMain()">
-        ${debtors.map(d => `<option ${state.selDebtor === d.musteri ? "selected" : ""}>${esc(d.musteri)}</option>`).join("")}
-      </select>
-      ${target ? `
-        <div class="alert alert-info">Kayıt: <strong>${esc(target.plaka)}</strong> | Tarih: <strong>${esc(target.tarih)}</strong> | Kalan: <strong>${fmtTL(target.kalan)}</strong></div>
-        <form onsubmit="submitDebtPayment(event, ${target.id}, ${target.ucret}, ${target.alinan}, ${target.kalan})">
-          <label>Tahsilat Tutarı (₺)</label>
-          <input id="debt-amt" type="number" min="0" max="${target.kalan}" step="100" value="0" />
-          <button type="submit">✅ Tahsilatı Kaydet</button>
-        </form>
-      ` : ""}
-    </div>
+    ${isAdmin() ? `
+      <div class="card">
+        <h3>💳 Hızlı Tahsilat Ekle</h3>
+        <label>Müşteri Seçin</label>
+        <select onchange="state.selDebtor=this.value; renderMain()">
+          ${debtors.map(d => `<option ${state.selDebtor === d.musteri ? "selected" : ""}>${esc(d.musteri)}</option>`).join("")}
+        </select>
+        ${target ? `
+          <div class="alert alert-info">Kayıt: <strong>${esc(target.plaka)}</strong> | Tarih: <strong>${esc(target.tarih)}</strong> | Kalan: <strong>${fmtTL(target.kalan)}</strong></div>
+          <form onsubmit="submitDebtPayment(event, ${target.id}, ${target.ucret}, ${target.alinan}, ${target.kalan})">
+            <label>Tahsilat Tutarı (₺)</label>
+            <input id="debt-amt" type="number" min="0" max="${target.kalan}" step="100" value="0" />
+            <button type="submit">✅ Tahsilatı Kaydet</button>
+          </form>
+        ` : ""}
+      </div>
+    ` : `<div class="alert alert-info">İzleyici hesabında borç listesi görüntüleme yetkisi vardır; tahsilat ekleme kapalıdır.</div>`}
   `;
 }
 
 async function submitDebtPayment(e, id, curUcret, curAlinan, curKalan) {
   e.preventDefault();
+  if (!isAdmin()) {
+    setToast("err", "Tahsilat ekleme yetkiniz yok.");
+    renderMain();
+    return;
+  }
   const amt = Number(document.getElementById("debt-amt")?.value || 0);
   if (amt <= 0 || amt > curKalan) {
     setToast("warn", "Geçerli bir tahsilat tutarı girin.");
