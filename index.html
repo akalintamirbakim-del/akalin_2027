@@ -6,8 +6,6 @@
   <title>Akalın Kamyon Tamir İş Takip</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/pdfmake.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/vfs_fonts.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
@@ -713,70 +711,116 @@ function renderDataTable(list, opts = {}) {
 }
 
 function exportPdf(list, title, fileName) {
-  if (!window.pdfMake) {
-    window.print();
-    return;
-  }
   const nowStr = new Date().toLocaleString("tr-TR");
   const tIs = list.length;
   const tCiro = list.reduce((s, r) => s + Number(r.ucret || 0), 0);
   const tAlinan = list.reduce((s, r) => s + Number(r.alinan || 0), 0);
   const tKalan = list.reduce((s, r) => s + Number(r.kalan || 0), 0);
 
-  const headers = ["Tarih", "Plaka", "Müşteri", "Marka", "İşlem", "Ücret", "Alınan", "Kalan"].map(text => ({
-    text,
-    bold: true,
-    color: "#ffffff",
-    fillColor: "#1e293b"
-  }));
+  const rowsHtml = list.map(r => {
+    const uZero = Number(r.ucret || 0) === 0;
+    const kZero = Number(r.kalan || 0) === 0 && !uZero;
+    const uTxt = uZero ? "Ücret Giriniz" : fmtNum(r.ucret);
+    const aTxt = fmtNum(r.alinan);
+    const kTxt = uZero ? "Bekleniyor" : kZero ? "Ödendi" : fmtNum(r.kalan);
+    return `
+      <tr>
+        <td>${esc(r.tarih || "")}</td>
+        <td>${esc(r.plaka || "")}</td>
+        <td>${esc(r.musteri || "")}</td>
+        <td>${esc(r.marka || "")}</td>
+        <td>${esc(String(r.yapilan_islem || "").replace(/\s+/g, " ").trim())}</td>
+        <td class="num">${esc(uTxt)}</td>
+        <td class="num">${esc(aTxt)}</td>
+        <td class="num">${esc(kTxt)}</td>
+      </tr>
+    `;
+  }).join("");
 
-  const body = [
-    headers,
-    ...list.map(r => {
-      const uZero = Number(r.ucret || 0) === 0;
-      const kZero = Number(r.kalan || 0) === 0 && !uZero;
-      return [
-        r.tarih || "",
-        r.plaka || "",
-        r.musteri || "",
-        r.marka || "",
-        String(r.yapilan_islem || "").replace(/\s+/g, " ").trim(),
-        uZero ? "Ücret Giriniz" : fmtNum(r.ucret),
-        fmtNum(r.alinan),
-        uZero ? "Bekleniyor" : kZero ? "Ödendi" : fmtNum(r.kalan)
-      ];
-    })
-  ];
+  const html = `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>${esc(title || fileName || "Akalın Servis Raporu")}</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    body {
+      font-family: "Segoe UI", Arial, Roboto, sans-serif;
+      color: #0f172a;
+      margin: 0;
+      font-size: 11px;
+    }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .meta { color: #475569; font-size: 10.5px; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 6px;
+      text-align: left;
+      vertical-align: top;
+      word-break: break-word;
+    }
+    th {
+      background: #1e293b;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+    td.num { text-align: right; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <h1>${esc(title || "Akalın Kamyon Tamir Servisi Raporu")}</h1>
+  <div class="meta">
+    Oluşturulma: ${esc(nowStr)} | İş: ${tIs} | Ciro: ${esc(fmtTL(tCiro))} | Alınan: ${esc(fmtTL(tAlinan))} | Kalan: ${esc(fmtTL(tKalan))}
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Tarih</th>
+        <th>Plaka</th>
+        <th>Müşteri</th>
+        <th>Marka</th>
+        <th>İşlem</th>
+        <th>Ücret</th>
+        <th>Alınan</th>
+        <th>Kalan</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+</body>
+</html>`;
 
-  const docDefinition = {
-    pageOrientation: "landscape",
-    pageSize: "A4",
-    pageMargins: [24, 28, 24, 28],
-    defaultStyle: { font: "Roboto", fontSize: 8 },
-    content: [
-      { text: title, fontSize: 13, bold: true, margin: [0, 0, 0, 4] },
-      {
-        text: `Oluşturulma: ${nowStr} | İş: ${tIs} | Ciro: ${fmtTL(tCiro)} | Alınan: ${fmtTL(tAlinan)} | Kalan: ${fmtTL(tKalan)}`,
-        fontSize: 8.5,
-        color: "#475569",
-        margin: [0, 0, 0, 10]
-      },
-      {
-        table: {
-          headerRows: 1,
-          widths: [58, 62, 95, 78, "*", 52, 52, 52],
-          body
-        },
-        layout: {
-          fillColor: (rowIndex) => (rowIndex === 0 ? "#1e293b" : rowIndex % 2 === 0 ? "#f8fafc" : null),
-          hLineColor: () => "#cbd5e1",
-          vLineColor: () => "#cbd5e1"
-        }
-      }
-    ]
-  };
+  const win = window.open("", "_blank", "width=1100,height=760");
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => {
+      win.print();
+    }, 250);
+    return;
+  }
 
-  pdfMake.createPdf(docDefinition).download(fileName || "akalin_servis_rapor.pdf");
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(() => document.body.removeChild(iframe), 1000);
+  }, 250);
 }
 
 function exportExcel(list, fileName) {
@@ -1114,7 +1158,7 @@ function renderSummary() {
 
   return `
     <h1>📊 Tamirhane Yönetim Paneli</h1>
-    <p class="muted">Genel durum, Türkçe karakter destekli PDF rapor, Excel (.xlsx) ve CSV yedekleme.</p>
+    <p class="muted">Genel durum, Türkçe karakter destekli PDF/Yazdır rapor, Excel (.xlsx) ve CSV yedekleme.</p>
     ${renderToast()}
     <div class="grid-5 mb-12">
       <div class="metric"><div class="label">Toplam İş / Araç</div><div class="val">${tIs}</div></div>
